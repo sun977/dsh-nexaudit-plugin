@@ -1,6 +1,6 @@
 # NexAudit-CatPawStudio 集成 ACP Bridge 实施方案
 
-> 版本：v1.0 ｜ 日期：2026-12-22 ｜ 状态：待实施
+> 版本：v1.0 ｜ 日期：2026-12-22 ｜ 状态：已实施（入口 `acp.js`，接入说明见 README「NTR 直连模式」）
 > 目标：一个插件、一份配置、两种用法——工具调用照旧可用，同时 DSH NTR 模式可以直接和 1024 Agent 对话。
 
 ---
@@ -147,7 +147,7 @@ export async function streamChat(config, input, options = {}) { ... }
    - `initialize`：返回 `protocolVersion: 1`、`agentCapabilities: { loadSession: false, promptCapabilities: { image: false, audio: false, embeddedContext: false } }`、`authMethods: []`、`agentInfo: { name: 'NexAudit (灵猫)', version: <pkg.version> }`。
      - 注意：`agentInfo.name` 会和现有 `agents.json` 中旧 bridge 显示名不同，属于预期变化；如需保持 "1024 Managed Agent" 也可沿用，实施时二选一并在文档写明。
    - `authenticate`、`session/set_mode`、`session/set_config_option`、`session/set_model`：回 `{}`。
-   - `session/new`：分配 `s_${randomUUID()}`，**不校验凭证**。
+   - `session/new`：分配 `lc-acp-${randomUUID()}`，**不校验凭证**；该 ID 同时作为首轮 1024 `conversationId`，之后由 1024 在 `meta`/`done` 返回的 ID 覆盖。
    - `session/prompt`：拼出文本块后调用 `runTurn()`。
    - `session/load`：`-32601` 不支持。
    - 未知方法：`-32601`。

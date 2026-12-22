@@ -40,6 +40,24 @@
 - 会话 ID 合一：默认把 DSH 会话 ID（`exec.agent.id`）直接当作 1024 `conversationId` 发给 1024，两边共用一个 ID，减少用户认知成本；如果 1024 返回了不同的 ID（或显式传了 `conversationId` / 配置了默认值），插件按 `exec.agent.id` 记住该 ID 并在后续调用中沿用。只有显式传 `newConversation: true` 才忘掉记忆，并基于 DSH 会话 ID 派生新 ID（`<dsh-session-id>-<8位随机hex>`）重新开启新会话。不同 DSH 对话互不影响；记忆保存在插件进程内存里，DSH 重启后重新开始。用户随时可以问“当前 1024 会话 ID 是多少”，模型调用 `get_nexaudit_conversation` 即可在对话里展示当前会话 ID。
 - 取消语义：外部 `exec.signal` 中止时原样抛出 `AbortError`（让 harness 记为中止而非失败）；自身超时抛出带毫秒数的超时错误。
 
+## NTR 直连模式（ACP）
+
+插件自带一个 ACP 桥接入口 `acp.js`，可以被 dsh-ntr 作为本地 ACP Agent 拉起：DSH 的 NTR 模式里直接和 1024 Agent 对话，流式回复、思考过程和工具卡直接显示在主聊天区，不再经过 DSH 自己的 agent 预设转发。
+
+- 分工：dsh-ntr 负责 ACP 客户端与子进程生命周期（拉起、握手测试、空闲释放、取消）；插件 `acp.js` 负责 ACP 协议翻译，并复用工具模式的同一份 SSE 客户端与配置。
+- 配置复用：无需额外填写凭证。桥接进程每轮对话开始前重新读取 profile 补丁里【设置】→【灵猫】的配置，保存后下一句话立即生效。
+- 会话 ID：与工具模式不同，ACP 会话不使用 DSH 会话 ID；首轮用本地 `lc-acp-<uuid>` 作为 1024 `conversationId`，之后以 1024 返回的 ID 为准。
+- 配置优先级（高 → 低）：`A1024_*` 环境变量 > `NEXAUDIT_SETTINGS` 指定的 JSON 文件 > profile 补丁的 `id: NexAudit-CatPawStudio` 行 > 旧版 `~/.1024/settings.json`。
+
+在 DSH 里的接入方式（一次性）：
+
+1. **设置 → NTR → Agent 列表** 新建或编辑一个 Agent，显示名如 `灵猫`。
+2. 启动命令填 `node <插件目录绝对路径>/acp.js`；环境变量、模型列表留空。
+3. 高级 → 空闲释放覆盖（毫秒）填 `0`；权限档不要用 Auto。
+4. 点「测试」应显示 `NexAudit (灵猫)` 与握手耗时；新建会话选 NTR 模式，在输入框行尾选择 `灵猫` 即可对话。
+
+限制：不支持 `session/load`，上下文保存在 bridge 进程内存里，进程退出后需要新建会话；思考/推理过程默认不显示，可在【灵猫】设置页打开 `includeThinking` / `includeReasoning`。
+
 ## 前提
 
 - 1024 的 ACP 能力尚未开放，所以这里走的是 HTTP/SSE 的 OpenAPI 渠道。

@@ -18,7 +18,7 @@
 
 import { createSseParser } from './sse.js'
 
-const STREAM_PATH = '/openapi-v3/react/chat/stream'
+export const STREAM_PATH = '/openapi-v3/react/chat/stream'
 /** Upper bounds so a runaway stream cannot bloat the persisted canonical value. */
 const TOOL_CALL_LIMIT = 50
 const TOOL_CONTENT_LIMIT = 2000
@@ -123,6 +123,7 @@ function toCount(value) {
  */
 export function createAccumulator(options = {}) {
   const collectThinking = options.collectThinking === true
+  const onFrame = typeof options.onFrame === 'function' ? options.onFrame : undefined
 
   const contentParts = []
   const thinkingParts = []
@@ -150,6 +151,7 @@ export function createAccumulator(options = {}) {
       return
     }
     if (frame === null || typeof frame !== 'object') return
+    if (onFrame !== undefined) onFrame(frame)
 
     switch (frame.type) {
       case 'meta': {
@@ -245,20 +247,23 @@ function transportDetail(cause, combined) {
 }
 
 /**
- * Ask a 1024 Agent and wait for the complete answer (SSE frames are consumed
- * inside this call and folded into one canonical value).
+ * Stream a 1024 Agent turn, invoking `onFrame` for every parsed SSE frame as
+ * it arrives, and fold the frames into the same canonical value `chatStream`
+ * returns. The ACP bridge uses the frame callback to forward incremental
+ * updates; tool calls ignore it and read the folded value.
  *
  * @param {import('./config.js').ResolvedConfig} config
  * @param {{ message: string, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean }} input
- * @param {AbortSignal | undefined} callerSignal
+ * @param {{ onFrame?: (frame: Record<string, unknown>) => void, signal?: AbortSignal }} [options]
  */
-export async function chatStream(config, input, callerSignal) {
+export async function streamChat(config, input, options = {}) {
   const startedAt = Date.now()
   const timeoutSignal = AbortSignal.timeout(config.timeoutMs)
+  const callerSignal = options.signal
   const combined = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal
 
   try {
-    return await runOnce(config, input, combined, startedAt)
+    return await runOnce(config, input, combined, startedAt, options.onFrame)
   } catch (cause) {
     if (callerSignal?.aborted) {
       // The harness aborted the call: propagate an AbortError so the registry
@@ -278,12 +283,25 @@ export async function chatStream(config, input, callerSignal) {
 }
 
 /**
+ * Ask a 1024 Agent and wait for the complete answer (SSE frames are consumed
+ * inside this call and folded into one canonical value).
+ *
+ * @param {import('./config.js').ResolvedConfig} config
+ * @param {{ message: string, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean }} input
+ * @param {AbortSignal | undefined} callerSignal
+ */
+export function chatStream(config, input, callerSignal) {
+  return streamChat(config, input, { signal: callerSignal })
+}
+
+/**
  * @param {import('./config.js').ResolvedConfig} config
  * @param {{ message: string, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean }} input
  * @param {AbortSignal} signal
  * @param {number} startedAt
+ * @param {((frame: Record<string, unknown>) => void) | undefined} onFrame
  */
-async function runOnce(config, input, signal, startedAt) {
+async function runOnce(config, input, signal, startedAt, onFrame) {
   const url = new URL(STREAM_PATH, config.baseUrl).toString()
   const payload = buildPayload(config, input)
 
@@ -316,7 +334,10 @@ async function runOnce(config, input, signal, startedAt) {
   }
 
   const requestReasoning = input.includeReasoning ?? config.includeReasoning
-  const accumulator = createAccumulator({ collectThinking: config.includeThinking || requestReasoning })
+  const accumulator = createAccumulator({
+    collectThinking: config.includeThinking || requestReasoning,
+    onFrame,
+  })
   const parser = createSseParser((data) => accumulator.accept(data))
 
   const reader = response.body.getReader()
