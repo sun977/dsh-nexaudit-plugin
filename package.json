@@ -1,0 +1,52 @@
+{
+  "name": "@local/NexAudit-CatPawStudio",
+  "version": "1.2.3",
+  "private": true,
+  "type": "module",
+  "description": "NexAudit (灵猫): call 1024 platform agents from DeepSeek Harness through the OpenAPI SSE stream endpoint.",
+  "author": "Sun977",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "icon": "./icon.png",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ],
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=20.11",
+    "dsh": ">=0.2.0"
+  },
+  "files": [
+    "index.js",
+    "src",
+    "client",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "scripts": {
+    "test": "node --import ./test/schemastery-hook.mjs --test test/*.test.mjs"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "NexAudit",
+    "description": "NexAudit: call 1024 platform agents through the OpenAPI SSE stream endpoint. author Sun977.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,13 @@
+# The configuration layer this bundle contributes when a profile lists it.
+# Only non-secret defaults live here. apiKey / mis are filled in from
+# DSH 【设置】→【灵猫】, which writes them into the profile's own patch
+# (the user layer) and applies them live — never edit credentials into the
+# package checkout or an inherited bundle patch.
+- insert:
+    - id: NexAudit-CatPawStudio
+      # Must be the package name itself: the loader imports this specifier.
+      name: '@local/NexAudit-CatPawStudio'
+      config:
+        baseUrl: https://1024.sankuai.com
+        channelKey: openapi
+        timeoutMs: 300000

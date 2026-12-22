@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "灵猫",
+    "description": "NexAudit（灵猫）：通过 SSE 流式接口调用 1024 平台上的 Agent。作者 Sun977。",
+    "detail": "docs/DETAIL.md"
+  }
+}
