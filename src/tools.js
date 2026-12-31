@@ -178,8 +178,6 @@ export function createTools(configOrRead, options = {}) {
   const lastConversationIds = new Map()
   /** @type {Map<string, string>} DSH session id -> first scope that may reuse the raw session id */
   const sessionOwners = new Map()
-  /** @type {Map<string, string>} configured default conversationId -> owning scope */
-  const configuredOwners = new Map()
 
   /** @param {string} scope @param {string} sessionId */
   const mapKey = (scope, sessionId) => `${scope}\u0000${sessionId}`
@@ -201,27 +199,10 @@ export function createTools(configOrRead, options = {}) {
   }
 
   /**
-   * A configured default conversationId is accepted only for the first scope
-   * that uses it; another SSO account / Agent ignores it.
-   * @param {import('./config.js').ResolvedConfig} config @param {string} scope
+   * @param {string} scope @param {string} sessionId
    */
-  function configuredConversationId(config, scope) {
-    const id = config.conversationId
-    if (id === '') return ''
-    const owner = configuredOwners.get(id)
-    if (owner === undefined) {
-      configuredOwners.set(id, scope)
-      return id
-    }
-    return owner === scope ? id : ''
-  }
-
-  /**
-   * @param {import('./config.js').ResolvedConfig} config @param {string} scope @param {string} sessionId
-   */
-  function inheritedConversationId(config, scope, sessionId) {
+  function inheritedConversationId(scope, sessionId) {
     return lastConversationIds.get(mapKey(scope, sessionId))
-      || configuredConversationId(config, scope)
       || sessionConversationId(sessionId, scope)
   }
 
@@ -244,7 +225,7 @@ export function createTools(configOrRead, options = {}) {
           },
           conversationId: {
             type: 'string',
-            description: 'Optional. A specific 1024 conversationId to continue. Omit this property (do not send null or an empty string) to keep using the DSH session id as the 1024 conversationId (or the configured default / remembered id).',
+            description: 'Optional. A specific 1024 conversationId to continue. Omit this property (do not send null or an empty string) to keep using the remembered id or the DSH session id as the 1024 conversationId.',
           },
           systemPrompt: {
             type: 'string',
@@ -260,7 +241,7 @@ export function createTools(configOrRead, options = {}) {
           },
           newConversation: {
             type: 'boolean',
-            description: 'Optional. Set true ONLY when the user explicitly asks to start a new 1024 conversation. It forgets the remembered conversationId for this DSH conversation, ignores the DSH session id / configured default, and starts fresh with a new id derived from the DSH session id.',
+            description: 'Optional. Set true ONLY when the user explicitly asks to start a new 1024 conversation. It forgets the remembered conversationId for this DSH conversation, ignores the DSH session id, and starts fresh with a new id derived from the DSH session id.',
           },
         },
         required: ['message'],
@@ -323,13 +304,13 @@ export function createTools(configOrRead, options = {}) {
         const scope = conversationScope(config, identity.mis)
         const key = mapKey(scope, sessionId)
 
-        // Priority: explicit arg > remembered (per identity scope) > configured default > DSH session id.
+        // Priority: explicit arg > remembered (per identity scope) > DSH session id.
         const reset = input.newConversation === true
         if (reset) lastConversationIds.delete(key)
         const remembered = reset ? '' : (lastConversationIds.get(key) ?? '')
         const conversationId = reset
           ? freshConversationId(sessionId)
-          : (input.conversationId || remembered || configuredConversationId(config, scope) || sessionConversationId(sessionId, scope))
+          : (input.conversationId || remembered || sessionConversationId(sessionId, scope))
 
         // AbortError from the caller's signal propagates untouched so the
         // registry classifies the call as aborted rather than failed.
@@ -368,7 +349,7 @@ export function createTools(configOrRead, options = {}) {
           type: 'object',
           additionalProperties: false,
           properties: {
-            conversationId: { type: 'string', description: 'The effective 1024 conversationId for this DSH conversation (same as sessionId unless overridden or configured).' },
+            conversationId: { type: 'string', description: 'The effective 1024 conversationId for this DSH conversation (same as sessionId unless overridden or remembered from an earlier call).' },
             sessionId: { type: 'string', description: 'The DSH session id used as the default 1024 conversationId; empty for calls without an agent.' },
           },
           required: ['conversationId', 'sessionId'],
@@ -385,7 +366,7 @@ export function createTools(configOrRead, options = {}) {
         const scope = conversationScope(config, identity.mis)
         const sessionId = sessionIdOf(exec)
         return {
-          conversationId: inheritedConversationId(config, scope, sessionId),
+          conversationId: inheritedConversationId(scope, sessionId),
           sessionId,
         }
       },

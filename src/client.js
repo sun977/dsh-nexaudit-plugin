@@ -104,7 +104,7 @@ export function buildPayload(config, input) {
     // (per-round cumulative text, overwrite display).
     outputType: input.outputType === 'REALTIME' ? 'REALTIME' : 'INCREMENTAL',
   }
-  const conversationId = input.conversationId || config.conversationId
+  const conversationId = input.conversationId
   if (conversationId) payload.conversationId = conversationId
   if (config.channelKey !== '') payload.channelKey = config.channelKey
   if (input.systemPrompt) payload.systemPrompt = input.systemPrompt
@@ -378,6 +378,6 @@ async function runOnce(config, input, signal, startedAt, onFrame) {
 
   return accumulator.snapshot({
     elapsedMs: Date.now() - startedAt,
-    fallbackConversationId: input.conversationId || config.conversationId || '',
+    fallbackConversationId: input.conversationId || '',
   })
 }

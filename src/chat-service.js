@@ -134,6 +134,8 @@ export class NexAuditChatService {
     this.getMtSso = options.getMtSso
     this.onAuthError = options.onAuthError
     this.logger = options.logger
+    this.version = typeof options.version === 'string' ? options.version : ''
+    this.author = typeof options.author === 'string' ? options.author : ''
     /** @type {Map<string, any>} */
     this.conversations = new Map()
     /** @type {Map<string, string>} old draft id -> renamed conversation id */
@@ -423,6 +425,10 @@ export class NexAuditChatService {
   async getIdentityKey() {
     const { scope } = await this.resolveContext(false)
     return { identityKey: apiKeyFingerprint(scope) }
+  }
+
+  getVersion() {
+    return { version: this.version, author: this.author }
   }
 
   /**

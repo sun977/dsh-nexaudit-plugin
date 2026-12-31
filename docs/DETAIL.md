@@ -13,22 +13,21 @@
 
 ## 需要的配置
 
-在 DSH 的【设置】→【灵猫】页面填写即可（插件行清单里的「配置」也打开同一页面）：
+在 DSH 的【设置】→【灵猫设置】页面填写即可（插件行清单里的「配置」也打开同一页面）；地址字段标签为 **BaseUrl**，`apiKey` 输入框紧跟在 BaseUrl 下方：
 
 | 字段 | 说明 |
 | --- | --- |
 | `apiKey` | 1024 管理台 → 目标 Agent → 渠道接入 / OpenApi 生成，`rmk_` 开头。只写不回显：页面只知道「已配置 / 未配置」，留空保存不会清除已保存的密钥 |
-| `baseUrl` | 1024 地址，默认 `https://1024.sankuai.com`；离线环境用 `https://1024.inf.test.sankuai.com` |
-| `channelKey` | `openapi`（默认，独立渠道）/ `dx` / 留空（不传，用服务端默认） |
+| `baseUrl` | 1024 平台地址，默认 `https://1024.sankuai.com`；**实际用于全部 SSE、REST、图片上传请求，也作为 SSO 员工票据的受众地址**；离线环境用 `https://1024.inf.test.sankuai.com` |
+| `channelKey` | 固定为 `openapi`（独立 OpenAPI 渠道）；设置页只读置灰，不允许修改；旧 profile 中的其他值会被忽略 |
 | `timeoutMs` | 整次调用的超时时间，默认 `300000`（5 分钟）；每次调用按最新配置动态生效 |
-| `conversationId` | 可选的默认会话 ID；留空时直接使用当前 DSH 会话 ID（`exec.agent.id`）作为 1024 会话 ID，填了则优先于 DSH 会话 ID；传 `newConversation: true` 则基于 DSH 会话 ID 派生新 ID 重新开启 |
 | `useSsoAuthCredential` | 默认 `false`。开启后每轮由 Host 用 `dsh-sso-mt` 换取受众为 1024 的员工 AT 放进 `authCredential`，仅对 BootTicket / Token Exchange 沙箱模板生效、用于减少 CIBA；取票失败会省略票据、提示一次并退回 CIBA，不循环重试。工具/ACP/右侧栏共用 |
 
 保存后**立即生效**（下一次工具调用就用新值），不需要重启 DSH；DSH 把改动写回 profile 的补丁层（即用户层），不会改动插件包目录。
 
 `includeReasoning` / `includeThinking` / `useSsoAuthCredential` 在设置页以复选框呈现，保存后同样立即生效；也可以在 profile 的 `cordis.patch.yml` 的 `id: NexAudit-CatPawStudio` 条目里配置。
 
-`apiKey` 为空时插件仍会加载（方便先装好再填凭证），但每次调用都会直接报错并提示去【设置】→【灵猫】填写；未安装/未登录 `dsh-sso-mt` 时调用会失败并提示去设置美团 SSO。旧 profile 中的 `mis` 会被忽略并告警。`baseUrl` 非法、`channelKey` 取值非法、`timeoutMs <= 0` 等结构性错误会在加载时抛 `ConfigError`。
+`apiKey` 为空时插件仍会加载（方便先装好再填凭证），但每次调用都会直接报错并提示去【设置】→【灵猫设置】填写；未安装/未登录 `dsh-sso-mt` 时调用会失败并提示去设置美团 SSO。旧 profile 中的 `mis` 会被忽略并告警，残留的默认 `conversationId` 会被静默忽略。`baseUrl` 非法、`timeoutMs <= 0` 等结构性错误会在加载时抛 `ConfigError`。默认会话 ID 配置项已删除，工具模式未显式传 `conversationId` 时使用记住的 ID，否则使用当前 DSH 会话 ID。
 
 ## 行为细节
 
@@ -37,7 +36,7 @@
 - 未知帧类型、`audit` 帧、`[DONE]` 都会被忽略；流没有 `done` 或 `[DONE]` 直接结束也能正常返回已收到的内容。
 - 非 2xx 响应会读取响应体，按 `{ code, message }` 信封提取原因（实测无效 Key：`HTTP 401：无效或已禁用的 API Key`）；非 JSON 响应退化为状态码 + 响应体片段。
 - 流中出现 `error` 帧会抛错，不会把空答案静默交给模型。
-- 会话 ID：默认把 DSH 会话 ID（`exec.agent.id`）作为 1024 `conversationId`；如果 1024 返回不同 ID（或显式传了 `conversationId` / 配置默认值），按 `(baseUrl, channelKey, API Key 指纹, 当前 SSO MIS)` 的记忆沿用。切换 SSO 账号或 Key/Agent 后不会续接旧会话，并使用新的派生 ID。只有显式传 `newConversation: true` 才忘掉记忆并派生新 ID（`<dsh-session-id>-<8位随机hex>`）。记忆保存在插件进程内存里，DSH 重启后重新开始。
+- 会话 ID：默认把 DSH 会话 ID（`exec.agent.id`）作为 1024 `conversationId`；如果 1024 返回不同 ID（或显式传了 `conversationId`），按 `(baseUrl, channelKey, API Key 指纹, 当前 SSO MIS)` 的记忆沿用。切换 SSO 账号或 Key/Agent 后不会续接旧会话，并使用新的派生 ID。只有显式传 `newConversation: true` 才忘掉记忆并派生新 ID（`<dsh-session-id>-<8位随机hex>`）。记忆保存在插件进程内存里，DSH 重启后重新开始。
 - 取消语义：外部 `exec.signal` 中止时原样抛出 `AbortError`（让 harness 记为中止而非失败）；自身超时抛出带毫秒数的超时错误。
 
 ## 右侧栏原生对话
@@ -65,7 +64,7 @@
 3. 高级 → 空闲释放覆盖（毫秒）填 `0`；权限档不要用 Auto。
 4. 点「测试」应显示 `NexAudit (灵猫)` 与握手耗时；新建会话选 NTR 模式，在输入框行尾选择 `灵猫` 即可对话。
 
-限制：不支持 `session/load`，ACP 会话表在 Host 中与该 socket 连接同生命周期，`acp.js` 退出后需要新建会话；思考/推理过程默认不显示，可在【灵猫】设置页打开 `includeThinking` / `includeReasoning`。
+限制：不支持 `session/load`，ACP 会话表在 Host 中与该 socket 连接同生命周期，`acp.js` 退出后需要新建会话；思考/推理过程默认不显示，可在【灵猫设置】页面打开 `includeThinking` / `includeReasoning`。
 
 ## 本地灵猫 preset
 

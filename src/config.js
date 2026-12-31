@@ -2,8 +2,8 @@
  * Plugin configuration: shape, defaults and load-time validation.
  *
  * The profile row (`cordis.patch.yml` → id `NexAudit-CatPawStudio`) passes a plain
- * object to `apply(ctx, config)`. Structural mistakes (bad baseUrl, unknown
- * channelKey, non-positive timeoutMs) fail the plugin load loudly; empty
+ * object to `apply(ctx, config)`. Structural mistakes (bad baseUrl,
+ * non-positive timeoutMs) fail the plugin load loudly; empty
  * credentials are tolerated so the plugin still loads before the user pastes
  * an API key, and every tool call reports what is missing.
  */
@@ -26,7 +26,6 @@ export const DEFAULTS = Object.freeze({
   includeReasoning: false,
   includeThinking: false,
   useSsoAuthCredential: false,
-  conversationId: '',
 })
 
 /**
@@ -41,12 +40,11 @@ function trimToUndefined(value) {
  * @typedef {object} ResolvedConfig
  * @property {string} baseUrl
  * @property {string} apiKey
- * @property {'' | 'openapi' | 'dx'} channelKey
+ * @property {'openapi'} channelKey
  * @property {number} timeoutMs
  * @property {boolean} includeReasoning
  * @property {boolean} includeThinking
  * @property {boolean} useSsoAuthCredential
- * @property {string} conversationId
  */
 
 /**
@@ -98,27 +96,14 @@ export function resolveConfig(raw) {
     }
   }
 
-  // apiKey / conversationId — optional at load; MIS is always resolved from dsh-sso-mt at call time.
+  // apiKey — optional at load; MIS is always resolved from dsh-sso-mt at call time.
   const apiKey = typeof obj.apiKey === 'string' ? (trimToUndefined(obj.apiKey) ?? '') : ''
   if (obj.apiKey !== undefined && obj.apiKey !== null && typeof obj.apiKey !== 'string') {
     violations.push(`apiKey must be a string, received ${JSON.stringify(obj.apiKey)}`)
   }
-  const conversationId = typeof obj.conversationId === 'string' ? (trimToUndefined(obj.conversationId) ?? '') : ''
-  if (obj.conversationId !== undefined && obj.conversationId !== null && typeof obj.conversationId !== 'string') {
-    violations.push(`conversationId must be a string, received ${JSON.stringify(obj.conversationId)}`)
-  }
-
-  // channelKey — '' (omit → server default dx), 'openapi' (isolated) or 'dx'.
-  let channelKey = /** @type {'' | 'openapi' | 'dx'} */ (DEFAULTS.channelKey)
-  if (obj.channelKey !== undefined && obj.channelKey !== null) {
-    if (typeof obj.channelKey !== 'string') {
-      violations.push('channelKey must be a string ("" | "openapi" | "dx")')
-    } else {
-      const value = obj.channelKey.trim()
-      if (value === '' || value === 'openapi' || value === 'dx') channelKey = value
-      else violations.push(`channelKey must be "" | "openapi" | "dx", received ${JSON.stringify(value)}`)
-    }
-  }
+  // channelKey is fixed to the isolated OpenAPI channel. Legacy values in
+  // profile patches are ignored (the settings page shows it read-only).
+  const channelKey = /** @type {const} */ ('openapi')
 
   // timeoutMs
   let timeoutMs = DEFAULTS.timeoutMs
@@ -144,7 +129,7 @@ export function resolveConfig(raw) {
 
   if (violations.length > 0) throw new ConfigError(violations)
 
-  return { baseUrl, apiKey, channelKey, timeoutMs, includeReasoning, includeThinking, useSsoAuthCredential, conversationId }
+  return { baseUrl, apiKey, channelKey, timeoutMs, includeReasoning, includeThinking, useSsoAuthCredential }
 }
 
 /**
@@ -158,7 +143,7 @@ export function assertReady(config) {
   }
   if (missing.length > 0) {
     throw new Error(
-      '[NexAudit] 配置未完成：请在 DSH 的【设置】→【灵猫】页面填写 '
+      '[NexAudit] 配置未完成：请在 DSH 的【设置】→【灵猫设置】页面填写 '
       + `${missing.join('、')} 并保存（保存后立即生效，无需重启 DSH）。`
       + '当前用户 MIS 会自动取自 DSH 设置 → 美团 SSO，无需手动填写。',
     )

@@ -65,7 +65,6 @@ test('apply warns but still loads when credentials are empty', () => {
 test('apply rejects structurally invalid config with ConfigError', () => {
   const { ctx } = fakeContext()
   assert.throws(() => apply(ctx, { baseUrl: 'not-a-url' }), ConfigError)
-  assert.throws(() => apply(ctx, { channelKey: 'bogus' }), ConfigError)
   assert.throws(() => apply(ctx, { timeoutMs: 0 }), ConfigError)
   assert.throws(() => apply(ctx, { includeReasoning: 'yes' }), ConfigError)
   assert.throws(() => apply(ctx, { apiKey: 123 }), ConfigError)
@@ -162,7 +161,7 @@ test('empty string and null optional arguments fall back to the documented defau
   assert.equal(received.systemPrompt, undefined)
   assert.equal(received.model, undefined)
   assert.equal(received.includeReasoning, undefined)
-  assert.equal(received.channelKey, undefined)
+  assert.equal(received.channelKey, 'openapi')
 
   // Null optionals behave the same way.
   await tool.execute({ message: 'hi', conversationId: null, systemPrompt: null, includeReasoning: null }, {})

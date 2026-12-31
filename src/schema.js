@@ -34,7 +34,7 @@ export const Config = z.object({
     .role('secret')
     .description('1024 API Key（rmk_ 开头），在 1024 管理台的渠道接入 / OpenApi 生成')),
   channelKey: live(z.union(['', 'openapi', 'dx'])
-    .description('渠道标识：openapi 使用独立 OpenAPI 渠道；dx 或留空为默认渠道')
+    .description('渠道标识固定为 openapi；此字段仅为兼容旧 profile 保留，运行时忽略其他值')
     .default(DEFAULTS.channelKey)),
   timeoutMs: live(z.number()
     .min(1)
@@ -49,7 +49,4 @@ export const Config = z.object({
   useSsoAuthCredential: live(z.boolean()
     .description('是否用 dsh-sso-mt 换取员工 AT 并随 1024 请求发送以减少 CIBA 授权。默认关闭；仅对 BootTicket / Token Exchange 沙箱模板生效；开启后取票失败会省略票据并提示一次，退回 1024 的 CIBA 链路')
     .default(DEFAULTS.useSsoAuthCredential)),
-  conversationId: live(z.string()
-    .description('可选的默认会话 ID；留空时直接使用当前 DSH 会话 ID 作为 1024 会话 ID，之后同一 DSH 对话自动沿用；填写后优先于 DSH 会话 ID')
-    .default(DEFAULTS.conversationId)),
 })

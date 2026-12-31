@@ -147,6 +147,8 @@ export function apply(ctx, rawConfig) {
     getMtSso,
     onAuthError,
     logger: ctx.logger,
+    version: pkg.version,
+    author: pkg.author,
   })
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => { chatService.dispose() }, 'NexAudit-CatPawStudio: chat service')

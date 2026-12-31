@@ -12,7 +12,6 @@ test('resolveConfig applies defaults and removes the legacy mis field', () => {
     includeReasoning: false,
     includeThinking: false,
     useSsoAuthCredential: false,
-    conversationId: '',
   })
   const legacy = resolveConfig({ apiKey: 'rmk_x', mis: 'sunhaobo05' })
   assert.equal('mis' in legacy, false)
@@ -21,7 +20,10 @@ test('resolveConfig applies defaults and removes the legacy mis field', () => {
 
 test('resolveConfig validates structural values and the new auth switch', () => {
   assert.throws(() => resolveConfig({ baseUrl: 'not-a-url' }), ConfigError)
-  assert.throws(() => resolveConfig({ channelKey: 'bogus' }), ConfigError)
+  // channelKey is fixed to the isolated OpenAPI channel; legacy values are
+  // ignored instead of letting an old profile move conversations elsewhere.
+  assert.equal(resolveConfig({ channelKey: 'bogus' }).channelKey, 'openapi')
+  assert.equal(resolveConfig({ channelKey: '' }).channelKey, 'openapi')
   assert.throws(() => resolveConfig({ timeoutMs: 0 }), ConfigError)
   assert.throws(() => resolveConfig({ includeReasoning: 'yes' }), ConfigError)
   assert.throws(() => resolveConfig({ useSsoAuthCredential: 'yes' }), ConfigError)

@@ -40,7 +40,7 @@ test('buildPayload uses INCREMENTAL deltas and omits unset optional fields', () 
     includeReasoning: true,
   })
   assert.equal(bare.persistSessionPointer, false)
-  assert.equal(bare.channelKey, undefined)
+  assert.equal(bare.channelKey, 'openapi')
   assert.equal(bare.conversationId, 'conv-1')
   assert.equal(bare.systemPrompt, 'be terse')
   assert.equal(bare.model, 'deepseek-chat')
@@ -153,7 +153,7 @@ test('thinking/reasoning text is dropped unless collection is enabled', async (t
   assert.equal(result.thinking, '')
 })
 
-test('chatStream forwards a conversationId from config when the call omits it', async (t) => {
+test('chatStream forwards only a conversationId passed by the caller', async (t) => {
   /** @type {any} */
   let payload
   const server = await startServer((_req, res, body) => {
@@ -163,13 +163,14 @@ test('chatStream forwards a conversationId from config when the call omits it', 
   })
   t.after(() => server.close())
 
-  const config = configFor(server.baseUrl, { conversationId: 'conv-config' })
+  const config = configFor(server.baseUrl, { conversationId: 'ignored-config-id' })
   const result = await ask(config, { message: 'hi' }, undefined)
-  assert.equal(payload.conversationId, 'conv-config')
+  assert.equal(payload.conversationId, undefined)
 
-  await ask(config, { message: 'hi', conversationId: 'conv-arg' }, undefined)
+  const explicit = await ask(config, { message: 'hi', conversationId: 'conv-arg' }, undefined)
   assert.equal(payload.conversationId, 'conv-arg')
-  assert.equal(result.conversationId, 'conv-config')
+  assert.equal(result.conversationId, '')
+  assert.equal(explicit.conversationId, 'conv-arg')
 })
 
 test('chatStream turns a 401 error envelope into an actionable GatewayError', async (t) => {

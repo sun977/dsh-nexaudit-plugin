@@ -97,7 +97,10 @@ test('chat page honours includeReasoning (request) and includeThinking (display)
   t.after(() => server.close())
 
   let config = resolveConfig({ baseUrl: server.baseUrl, apiKey: 'rmk_key', timeoutMs: 5000 })
-  const service = new NexAuditChatService({ readConfig: () => config, getMtSso: () => createFakeMtSso() })
+  const service = new NexAuditChatService({ readConfig: () => config, getMtSso: () => createFakeMtSso(), version: '1.3.1', author: 'Sun977' })
+  const versionResponse = await handleChatRequest(service, new Request('http://localhost/api/nexaudit/chat?action=version'))
+  assert.equal(versionResponse.status, 200)
+  assert.deepEqual(await versionResponse.json(), { version: '1.3.1', author: 'Sun977' })
 
   await service.send({ message: 'one' })
   await waitFor(() => service.events.filter((event) => event.type === 'turn-end').length === 1)

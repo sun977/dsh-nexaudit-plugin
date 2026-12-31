@@ -1,8 +1,18 @@
 # 灵猫插件实施计划（开发检查清单）
 
-> 版本：v1.0 ｜ 日期：2026-12-31 ｜ 状态：实施中（阶段 1–3 与右侧栏 MVP 主要代码已落地，等待真实 DSH/NTR 验收）
+> 版本：v1.1 ｜ 日期：2026-12-31 ｜ 状态：阶段 0–4 主体已完成，进入阶段 5 实机验收与收尾
 > 对应设计评估：[FEATURE-ASSESSMENT.md](./FEATURE-ASSESSMENT.md)
 > 使用方式：每完成一项把 `- [ ]` 改成 `- [x]`，并在该项末尾补 `（完成日期）`；未完成项不要提前勾选。
+
+---
+
+## 当前进度摘要（2026-12-31）
+
+- **整体**：身份/配置改造、ACP 迁入 Host、独立灵猫 preset、原生右侧栏对话页主要功能均已完成；正在做阶段 5 的验收与收尾。
+- **自动化测试**：`npm test` **74/74 通过**。
+- **代码状态**：工作区 git 干净，最新提交 `0b75054 优化侧边对话图片展示`；profile 已指向工作区（版本 `1.3.1`），独立 preset bundle `@local/dsh-nexaudit-preset` 已安装并启用。
+- **已实机确认**：设置页无 MIS 输入、`useSsoAuthCredential` 开关/SSO 说明可见；右侧栏入口、新对话发送、Markdown 渲染、图片发送与历史图片恢复、会话重命名、历史按需加载、右侧可收起列表、输入框样式、动态等待动画；NTR 与「灵猫（本地）」preset 初步可用。
+- **仍需收尾**：真实 SSO 登录/退出/切换、NTR 握手/环境变量继承/重连、preset 完整工具验收、`ctx.nexAudit` 服务暴露、部分自动化测试、安全自查与最终发布检查。
 
 ---
 
@@ -12,7 +22,7 @@
 - 右侧栏对话页必须具备：**多会话、图片上传、思考块、工具调用卡片、停止生成**；页面输出模式固定 **`REALTIME`**，工具模式和 ACP 暂时保持 **`INCREMENTAL`**。
 - 对话页**不展示子 Agent 会话**，不实现 1024 的结构化 `ask_user_question` 卡片（该工具只作为本地灵猫 preset 的本地工具）。
 - 会话**独享**：各入口使用独立 `conversationId`，请求固定 `persistSessionPointer: false`，不使用 `/session/open`、`/session/current`、`inheritFromChannel` 共享活跃会话指针。
-- 本地对多会话只保存：标题（本地可重命名）、更新时间、当前选中 `conversationId`、草稿、`mis` 绑定；**不保存消息正文/思考/工具卡片内容**。会话列表默认近 30 天、每页 50、加载更多；删除仅“从列表移除”，运行中先提示终止。
+- 本地对多会话只保存：标题（本地可重命名）、更新时间、当前选中 `conversationId`、草稿、`mis` 绑定；**不保存消息正文/思考/工具卡片内容**。打开侧栏默认不加载历史；点击「加载历史对话」按近 30 天、每批 **20 条**加载，加载后不自动选中第一条，还有更多时显示「加载更多」；会话列表位于对话区右侧并可收起；删除仅“从列表移除”，运行中先提示终止。新会话的 `conversationId` 统一使用 `lc-dsh-<uuid>`。
 - **全系统只有一个 SSO 登录**：所有入口的 MIS 只由 `dsh-sso-mt` 解析，不允许手填 MIS，不新增第二种登录。ACP 桥接自身不做 SSO 登录。
 - **ACP 采用方案三**：ACP 服务端收进本插件 Host，`acp.js` 改为 stdio ↔ 本地 socket 薄代理；**不修改 `dsh-ntr`**，仍以 `node acp.js` 启动。
 - **本地灵猫 preset**：独立小 bundle `@local/dsh-nexaudit-preset`，显示名「灵猫（本地）」，preset id `nexaudit-local`，row id `preset-nexaudit-local`；只声明这一条 row，不插入基础插件 row；工具集对齐 DSH 自带 standard preset 的完整工具集。
@@ -53,7 +63,8 @@
 - [x] 1.2 旧 profile 中残留的 `mis` 配置：加载时忽略并告警一次；不提供静默回退（2026-12-31）
 - [x] 1.3 `assertReady`/错误提示改为：缺 `apiKey`（设置页填写）；缺 SSO 登录（去 美团 SSO 登录）；不再提示填 MIS（2026-12-31）
 - [x] 1.4 新增 Config 字段 `useSsoAuthCredential`（boolean，默认 `false`），并加入 `src/schema.js`、`DEFAULTS`、`resolveConfig`（2026-12-31）
-- [ ] 1.5 设置页 `client/client.js`：删除 `mis` 输入框与校验；新增 `useSsoAuthCredential` 开关及开/关说明；展示当前 SSO 账号/未登录状态（只读）
+- [x] 1.5 设置页 `client/client.js`：删除 `mis` 输入框与校验；新增 `useSsoAuthCredential` 开关及开/关说明（实机确认）（2026-12-31）
+- [ ] 1.5b 设置页实时展示当前 SSO 账号/未登录状态（目前只有静态说明文案，尚未实现）
 - [x] 1.6 更新中文/英文 locale 文案与 README 配置表（字段、默认值、开关行为）（2026-12-31）
 
 ### 3.2 Host 身份解析与票据
@@ -149,7 +160,7 @@
 
 ### 4b. Host → Client 传输
 
-- [ ] 4.16 最小验证 exact `webServer` 路由对 POST/JSON、长连接 SSE、`auth: 'required'` 的支持；确定采用 exact 路由或 DSH Remote stream（二选一，记录结论）
+- [x] 4.16 传输方案已确定并实机验证：exact `webServer` 资源路由只支持 GET/HEAD，SSE 事件走 `/api/nexaudit/events`；POST/GET actions 走 `connection.fetch` 的 `/api/nexaudit/chat`（`auth: required` 鉴权）（2026-12-31）
 - [x] 4.17 定义事件协议：`turn-start`、`frame`（含类型）、`turn-end`、`error`、`session-update`；带递增序号/游标，支持客户端刷新后重连与续传（2026-12-31）
 - [x] 4.18 Host 提供同源接口：事件订阅、发送、停止、会话列表、历史消息/工具调用、图片上传、本地重命名/移除；全部走 DSH 登录鉴权（2026-12-31）
 - [x] 4.19 SSE/长连接：禁用压缩缓冲、心跳；客户端断开只清理该订阅，不误杀后台回合；Host 卸载时关闭连接（2026-12-31）
@@ -187,7 +198,7 @@
   - [ ] 5.4.6 本地灵猫 preset（新会话选择、本地工具、`ask_nexaudit_agent`）
 - [ ] 5.5 安全检查：浏览器无 API Key/员工 AT；日志无 token；本地无消息正文副本；路由鉴权正确；错误提示不泄露 secret
 - [ ] 5.6 检查与 audit-suite 的兼容点：base row id 不变、preset bundle 归属唯一、`acp.js` 路径稳定、`ctx.nexAudit` 服务可被套件调用
-- [ ] 5.7 检查 `dsh-1024-gateway` 未被本次改动影响；保留的正式版克隆目录未被修改
+- [x] 5.7 检查 `dsh-1024-gateway` 未被本次改动影响；保留的正式版克隆目录未被修改（2026-12-31）
 - [ ] 5.8 最终 diff 自查、清理临时文件；将完成项勾选并等待用户检查
 
 **验收**：测试全绿；真实 DSH 端到端通过；文档完整；用户检查确认。
@@ -196,9 +207,9 @@
 
 ## 8. 实施中要做的实机验证（不阻塞设计，发现后记录结论）
 
-- [ ] V1 exact `webServer` 路由的 POST/JSON 与长连接 SSE 能力、`auth: 'required'` 在同源 fetch/EventSource 下的表现；记录最终传输方案
+- [x] V1 exact `webServer` 路由的 POST/JSON 与长连接 SSE 能力、`auth: 'required'` 在同源 fetch/EventSource 下的表现；记录最终传输方案（已确认 resource 仅 GET/HEAD，SSE 走 exact `/api/nexaudit/events`，actions 走 connection.fetch `/api/nexaudit/chat`）（2026-12-31）
 - [ ] V2 NTR “测试握手”与真实会话的 `process.env` 继承（`NEXAUDIT_ACP_SOCKET`）
-- [ ] V3 `sidebarRightTabs.register` / `sidebarRight.openTab` / `sidebar.right.pane.tab` / `sidebar.right.tab.guide.entry` 的当前版本 props 与 client 注入要求
+- [x] V3 `sidebarRightTabs.register` / `sidebarRight.openTab` / `sidebar.right.pane.tab` / `sidebar.right.tab.guide.entry` 的当前版本 props 与 client 注入要求（真实 DSH 已验证右侧栏入口、tab、guide entry 可用）（2026-12-31）
 - [ ] V4 1024 `/openapi-v3/assets/images` 的格式/大小/数量限制、返回 URL 的可用性与过期行为
 - [ ] V5 1024 `conversation/list` 时间窗/时区/分页性能，以及 `messages`/`tool-calls` 的分页与实际字段
 - [ ] V6 `dsh-sso-mt.getAccessToken(1024 受众)` 在 prod/test 的 clientId 与失败码；目标 Agent 是否启用 BootTicket / Token Exchange 沙箱模板
@@ -236,3 +247,8 @@
 | 2026-12-31 | 输入框重做 | 灵猫输入区改为圆角卡片风格：无边框 textarea、底部左侧图片图标按钮、右侧圆形发送/停止图标按钮、图片缩略图预览；不增加未实现功能按钮 | `npm test` 74 项通过 |
 | 2026-12-31 | 历史图片恢复 | Host 解析 1024 历史用户消息里的 `[图像: URL]` / `[图片: URL]` / Markdown 图片标记，填入 `images` 并清理正文；前端历史消息重新显示原图 | `npm test` 74 项通过 |
 | 2026-12-31 | 等待动画 | 助手等待正文时用三点跳动的动态指示器替代静态 `…`，开始输出正文后自动消失；`streaming` 也显示生成中状态 | `npm test` 74 项通过 |
+| 2026-12-31 | 当前进度汇总 | 阶段 0–4 主体完成：身份/配置、ACP Host 化、独立 preset、原生右侧栏对话（按需历史 20/批、右侧可收起、lc-dsh ID、Markdown/图片/头像/输入框/动态等待等） | `npm test` 74/74 通过；工作区 git 干净（`0b75054`）；profile 指向工作区 1.3.1；阶段 5 真实验收与自动化补强待完成 |
+| 2026-12-31 | 设置页样式 | 灵猫设置页改为 SSO 风格头部：36px `icon.png` 品牌图标、20px 标题、版本徽章（Host 从 package.json 返回，不硬编码）、说明文字；设置侧栏注册 `settings.section.icon` | `npm test` 74 项通过 |
+| 2026-12-31 | 设置页命名/头部微调 | 设置项与页面标题改为「灵猫设置」；头部改为两行：第一行 18px 图标 + 标题 + 版本徽章，第二行说明文字，贴近美团 SSO 设置页 | `npm test` 74 项通过 |
+| 2026-12-31 | 设置页作者信息 | 版本接口同时返回 package.json 的 author；设置页标题行在版本徽章旁显示「作者: Sun977」 | `npm test` 74 项通过；Host 已重载 |
+| 2026-12-31 | 设置项精简 | 删除默认会话 ID 配置；API Key 输入框紧跟在 BaseUrl 下方；地址字段标签简化为 `BaseUrl`（用途写在 hint）；`channelKey` 固定为 `openapi`、设置页只读置灰（运行时会忽略旧值）；补充 `baseUrl` 实际用途说明 | `npm test` 74 项通过；补充配置/删除会话 ID 与表单顺序测试断言；同步 README/DETAIL；Host 重载返回 `restart-required`，需重启 DSH 后实机确认 |

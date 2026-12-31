@@ -44,21 +44,21 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- copy
 
     const zh = {
-      title: '灵猫',
+      title: '灵猫设置',
+      versionTitle: '插件版本',
+      authorLabel: '作者',
       description: 'NexAudit（灵猫）：让 DSH 里的 Agent 通过 1024 OpenAPI 调用远端 1024 Agent。密钥只保存在本机 profile，由 DSH 后台写入，不会回显到页面。',
       apiKey: 'API Key',
       apiKeyHint: '在 1024 管理台 → 目标 Agent → 渠道接入 / OpenApi 生成（rmk_ 开头）。留空保存不会清除已保存的密钥；填写后保存即覆盖。',
       configured: '已配置',
       notConfigured: '未配置',
       ssoNote: '用户 MIS 自动取自 DSH「设置 → 美团 SSO」当前登录账号，无需在此填写；未登录时调用会提示先登录。',
-      baseUrl: '1024 地址',
-      baseUrlHint: '1024 平台地址，默认 https://1024.sankuai.com。',
+      baseUrl: 'BaseUrl',
+      baseUrlHint: '所有 1024 SSE、REST、图片上传请求以及 SSO 员工票据受众都按此地址解析。默认 https://1024.sankuai.com，测试环境填 https://1024.inf.test.sankuai.com。',
       channelKey: '渠道标识（channelKey）',
-      channelKeyHint: '填 openapi 走独立的 OpenAPI 渠道；填 dx 或留空表示走 1024 默认渠道。',
+      channelKeyHint: '固定为 openapi（独立 OpenAPI 渠道），不允许修改，避免与其他渠道共享会话。',
       timeoutMs: '调用超时（毫秒）',
       timeoutMsHint: '单次 SSE 调用的最长等待时间。',
-      conversationId: '默认会话 ID（可选）',
-      conversationIdHint: '留空时直接使用当前 DSH 会话 ID 作为 1024 会话 ID（两边同一个 ID，同一 DSH 对话自动沿用）；填了则优先使用这里的值。用户明确要求重新开启时会派生一个新的会话 ID。',
       includeReasoning: '返回推理内容（includeReasoning）',
       includeReasoningHint: '开启后工具、ACP 和侧边对话都会要求 1024 返回 reasoning 块（单次工具调用仍可用参数覆盖）；侧边对话还需要开启「收集 thinking」才会展示思考块。',
       includeThinking: '收集 thinking（includeThinking）',
@@ -73,7 +73,6 @@ window.__ModuleLoader__.load({
       readOnly: '当前 profile 的设置是只读的，无法保存。',
       unavailable: '灵猫插件尚未就绪，暂时无法配置。',
       invalidNumber: '请填数字；留空表示恢复默认值。',
-      invalidChannelKey: '只能填 openapi、dx，或留空。',
       chatTitle: '灵猫对话',
       chatGuideDesc: '在右侧栏直接与云端灵猫对话',
       chatNew: '新对话',
@@ -122,21 +121,21 @@ window.__ModuleLoader__.load({
     }
 
     const en = {
-      title: 'NexAudit',
+      title: 'NexAudit settings',
+      versionTitle: 'Plugin version',
+      authorLabel: 'Author',
       description: 'NexAudit (灵猫): let DSH agents call remote 1024 Agents over the 1024 OpenAPI. Credentials stay in this profile and are written by the DSH Host; they are never shown back on this page.',
       apiKey: 'API Key',
       apiKeyHint: 'Mint one under your 1024 Agent → 渠道接入 / OpenApi (starts with rmk_). Saving with this box blank keeps the stored key; typing a new key replaces it.',
       configured: 'Configured',
       notConfigured: 'Not set',
       ssoNote: 'User MIS is taken automatically from the signed-in account in DSH Settings → Meituan SSO. There is no MIS field here; if you are signed out, calls ask you to sign in first.',
-      baseUrl: '1024 base URL',
-      baseUrlHint: 'The 1024 platform address. Defaults to https://1024.sankuai.com.',
+      baseUrl: 'BaseUrl',
+      baseUrlHint: 'Used for every 1024 SSE, REST and image-upload request, and for the SSO employee-token audience. Defaults to https://1024.sankuai.com; test is https://1024.inf.test.sankuai.com.',
       channelKey: 'Channel key',
-      channelKeyHint: 'openapi uses the dedicated OpenAPI channel; dx or blank uses the 1024 default channel.',
+      channelKeyHint: 'Fixed to openapi (the isolated OpenAPI channel); not editable, so conversations cannot be shared across channels.',
       timeoutMs: 'Timeout (ms)',
       timeoutMsHint: 'How long one SSE call may wait before it is aborted.',
-      conversationId: 'Default conversation id (optional)',
-      conversationIdHint: 'Leave blank to use the current DSH session id directly as the 1024 conversation id (one shared id, reused across the DSH conversation); a value here overrides it. Asking for a new conversation derives a fresh id.',
       includeReasoning: 'Include reasoning (includeReasoning)',
       includeReasoningHint: 'Ask 1024 for reasoning frames in tools, ACP and the side chat (a tool call may override). The side chat also needs "Collect thinking" to display them.',
       includeThinking: 'Collect thinking (includeThinking)',
@@ -151,7 +150,6 @@ window.__ModuleLoader__.load({
       readOnly: 'This profile stores settings read-only.',
       unavailable: 'The NexAudit plugin is not ready, so it cannot be configured right now.',
       invalidNumber: 'Enter a number, or leave blank to use the default.',
-      invalidChannelKey: 'Use openapi, dx, or leave blank.',
       chatTitle: '灵猫对话',
       chatGuideDesc: 'Chat with the cloud 灵猫 directly in the right sidebar',
       chatNew: 'New chat',
@@ -213,23 +211,6 @@ window.__ModuleLoader__.load({
     // --------------------------------------------------------------- model
 
     /**
-     * `channelKey` accepts '', 'openapi' or 'dx'. An empty draft stores the
-     * empty string (the Host then omits channelKey and 1024 uses its default
-     * channel) instead of clearing back to the schema default 'openapi'.
-     */
-    function channelKeyField() {
-      return {
-        field: 'channelKey',
-        format: (value) => typeof value === 'string' ? value : '',
-        parse: (text) => {
-          const value = text.trim()
-          if (value === '' || value === 'openapi' || value === 'dx') return { kind: 'set', value }
-          return undefined
-        },
-      }
-    }
-
-    /**
      * Boolean fields ride the same text protocol as the rest of the form
      * ('true' / 'false'); the checkbox in `ToggleField` writes one of them.
      */
@@ -268,9 +249,7 @@ window.__ModuleLoader__.load({
           scope,
           [
             primitives.settingsTextField('baseUrl'),
-            channelKeyField(),
             primitives.settingsNumberField('timeoutMs'),
-            primitives.settingsTextField('conversationId'),
             booleanField('includeReasoning'),
             booleanField('includeThinking'),
             booleanField('useSsoAuthCredential'),
@@ -296,9 +275,7 @@ window.__ModuleLoader__.load({
           apiKey: this.form.field('apiKey'),
           apiKeyConfigured: apiKeyConfigured(this.describeFace),
           baseUrl: this.form.field('baseUrl'),
-          channelKey: this.form.field('channelKey'),
           timeoutMs: this.form.field('timeoutMs'),
-          conversationId: this.form.field('conversationId'),
           includeReasoning: this.form.field('includeReasoning'),
           includeThinking: this.form.field('includeThinking'),
           useSsoAuthCredential: this.form.field('useSsoAuthCredential'),
@@ -356,6 +333,51 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function PluginVersionBadge({ t }) {
+      const [version, setVersion] = React.useState('')
+      const [author, setAuthor] = React.useState('')
+      React.useEffect(() => {
+        let cancelled = false
+        fetch('/api/nexaudit/chat?action=version', { credentials: 'same-origin' })
+          .then((response) => response.ok ? response.json() : null)
+          .then((payload) => {
+            if (!cancelled && payload && typeof payload.version === 'string' && payload.version !== '') {
+              setVersion(payload.version)
+            }
+            if (!cancelled && payload && typeof payload.author === 'string' && payload.author !== '') {
+              setAuthor(payload.author)
+            }
+          })
+          .catch(() => {})
+        return () => { cancelled = true }
+      }, [])
+      if (version === '' && author === '') return null
+      return React.createElement('span', {
+        style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: 0 },
+      },
+      version !== '' && React.createElement('span', {
+        style: {
+          fontSize: '11px', lineHeight: 1.4, borderRadius: '999px', padding: '2px 8px',
+          background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-secondary)',
+          fontWeight: 550, fontFamily: 'var(--ds-font-family-code, monospace)', whiteSpace: 'nowrap',
+        },
+        title: t('versionTitle'),
+      }, `v${version}`),
+      author !== '' && React.createElement('span', {
+        style: { fontSize: '11px', lineHeight: 1.4, color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'nowrap', fontWeight: 400 },
+      }, `${t('authorLabel')}: ${author}`))
+    }
+
+    function SettingsSectionIcon() {
+      return React.createElement('img', {
+        src: NEXAUDIT_ICON_DATA_URL,
+        alt: '',
+        width: 16,
+        height: 16,
+        style: { width: '16px', height: '16px', borderRadius: '4px', objectFit: 'cover', display: 'block' },
+      })
+    }
+
     function GatewaySettingsPage(props) {
       const { t, edit, resetField, save, discard } = props
       const state = props.useGatewaySettings((snapshot) => snapshot)
@@ -380,14 +402,28 @@ window.__ModuleLoader__.load({
         'div',
         { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
         React.createElement(
-          'div',
-          null,
-          React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, t('title')),
-          React.createElement('p', { style: { margin: '4px 0 0', fontSize: '12px', lineHeight: 1.5, opacity: 0.7 } }, t('description')),
+          'header',
+          { style: { display: 'flex', flexDirection: 'column', gap: '5px', minWidth: 0 } },
+          React.createElement(
+            'h2',
+            { style: { margin: 0, fontSize: '20px', lineHeight: '27px', fontWeight: 550, letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+            React.createElement('img', {
+              src: NEXAUDIT_ICON_DATA_URL,
+              alt: '',
+              width: 18,
+              height: 18,
+              style: { width: '18px', height: '18px', borderRadius: '4px', objectFit: 'cover', display: 'block', flex: 'none' },
+            }),
+            t('title'),
+            React.createElement(PluginVersionBadge, { t }),
+          ),
+          React.createElement('p', { style: { margin: 0, fontSize: '13px', lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' } }, t('description')),
         ),
         React.createElement(
           primitives.SettingsForm,
           { labels: formLabels(t), state, onSave: save, onDiscard: discard },
+          React.createElement('p', { style: { margin: 0, fontSize: '12px', lineHeight: 1.5, opacity: 0.7 } }, t('ssoNote')),
+          valueField('baseUrl', 'baseUrl', 'baseUrlHint', {}),
           React.createElement(primitives.SettingsSecretField, {
             id: 'plugin-config-1024-apiKey',
             label: t('apiKey'),
@@ -398,11 +434,20 @@ window.__ModuleLoader__.load({
             disabled,
             onEdit: (text) => edit('apiKey', text),
           }),
-          React.createElement('p', { style: { margin: 0, fontSize: '12px', lineHeight: 1.5, opacity: 0.7 } }, t('ssoNote')),
-          valueField('baseUrl', 'baseUrl', 'baseUrlHint', {}),
-          valueField('channelKey', 'channelKey', 'channelKeyHint', { invalidLabel: 'invalidChannelKey', placeholder: 'openapi' }),
+          React.createElement(primitives.SettingsValueField, {
+            id: 'plugin-config-1024-channelKey',
+            label: t('channelKey'),
+            hint: t('channelKeyHint'),
+            overriddenLabel: t('overridden'),
+            resetLabel: t('reset'),
+            text: 'openapi',
+            overridden: false,
+            invalid: false,
+            disabled: true,
+            onEdit: () => {},
+            onReset: () => {},
+          }),
           valueField('timeoutMs', 'timeoutMs', 'timeoutMsHint', { numeric: true, placeholder: '300000' }),
-          valueField('conversationId', 'conversationId', 'conversationIdHint', {}),
           React.createElement(ToggleField, {
             t,
             id: 'plugin-config-1024-includeReasoning',
@@ -1242,6 +1287,11 @@ window.__ModuleLoader__.load({
         locale: NS,
         inject: () => controller.inject(),
       }, GatewaySettingsPage))), 'NexAudit-CatPawStudio: settings page')
+      ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+        name: 'settings.section.icon',
+        id: ENTRY_ID,
+        order: 70,
+      }, SettingsSectionIcon)), 'NexAudit-CatPawStudio: settings icon')
 
       if (ctx.sidebarRight !== undefined && ctx.sidebarRightTabs !== undefined) {
         ctx.effect(() => ctx.sidebarRightTabs.register({

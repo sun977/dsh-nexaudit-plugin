@@ -51,6 +51,9 @@ export async function handleChatRequest(service, request) {
     if (request.method === 'GET' && action === 'identity') {
       return json(await service.getIdentityKey())
     }
+    if (request.method === 'GET' && action === 'version') {
+      return json(typeof service.getVersion === 'function' ? service.getVersion() : { version: '' })
+    }
     if (request.method === 'GET' && action === 'list') {
       const page = intParam(url.searchParams.get('page') || '', 1, 100000)
       const size = intParam(url.searchParams.get('size') || '', 50, 100)

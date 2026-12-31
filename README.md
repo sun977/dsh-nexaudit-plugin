@@ -5,7 +5,7 @@
 DeepSeek Harness 插件（英文名 NexAudit，中文名灵猫）：让 DSH 里的 Agent 通过 **SSE 流式接口**调用 1024 平台上的远程 Agent。
 
 - Host 侧零运行时依赖（只用 Node 内置 `fetch` / `TextDecoder` / `AbortSignal`），兼容 Cordis 插件约定（`name`、`inject`、`apply`、`Config`）。
-- 配置在 **DSH【设置】→【灵猫】** 页面填写（`apiKey` 等字段不再手写进 `cordis.patch.yml`），保存后下一次工具调用立即生效，无需重启。**用户 MIS 不再手填**，统一取自 **DSH 设置 → 美团 SSO** 的当前登录账号（依赖 `dsh-sso-mt` 插件）。
+- 配置在 **DSH【设置】→【灵猫设置】** 页面填写（`apiKey` 等字段不再手写进 `cordis.patch.yml`），保存后下一次工具调用立即生效，无需重启。**用户 MIS 不再手填**，统一取自 **DSH 设置 → 美团 SSO** 的当前登录账号（依赖 `dsh-sso-mt` 插件）。
 
 ## 目录结构
 
@@ -36,20 +36,19 @@ NexAudit-CatPawStudio/
 
 ## 配置怎么填
 
-使用前请确认 **dsh-sso-mt** 已安装，并在 **DSH 设置 → 美团 SSO** 登录当前员工账号。然后在 **【设置】→【灵猫】**（插件行清单里的「配置」按钮也打开同一页面）填写 `apiKey` 等字段并点「保存」：
+使用前请确认 **dsh-sso-mt** 已安装，并在 **DSH 设置 → 美团 SSO** 登录当前员工账号。然后在 **【设置】→【灵猫设置】**（插件行清单里的「配置」按钮也打开同一页面）填写 `apiKey` 等字段并点「保存」。页面上的地址字段标签为 **BaseUrl**，`apiKey` 输入框紧跟在 BaseUrl 下方：
 
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
 | `apiKey` | —（无默认） | `rmk_` 开头的 OpenApi Key，调用时必填。**只写不回显**：页面只显示「已配置 / 未配置」，留空保存保持原密钥不变 |
-| `baseUrl` | `https://1024.sankuai.com` | 1024 地址，离线环境 `https://1024.inf.test.sankuai.com` |
-| `channelKey` | `openapi` | `openapi` / `dx` / 留空（不传，服务端默认渠道） |
+| `baseUrl` | `https://1024.sankuai.com` | 1024 平台地址，**实际用于全部 SSE、REST、图片上传请求，也作为 SSO 员工票据的受众地址**；离线环境 `https://1024.inf.test.sankuai.com` |
+| `channelKey` | `openapi` | **固定为 `openapi`（独立 OpenAPI 渠道）**，设置页只读置灰，不允许用户修改；旧 profile 中的其他值会被忽略 |
 | `timeoutMs` | `300000` | 整次 SSE 调用超时；每次调用按最新配置动态生效（不写进工具定义） |
-| `conversationId` | `''` | 可选的默认会话 ID；留空时直接使用当前 DSH 会话 ID 作为 1024 会话 ID（两边同一个 ID），填了则优先使用这里的值 |
 | `includeReasoning` | `false` | 设置页开关（也可 patch）：是否请求 1024 返回 reasoning 内容；工具/ACP 收进返回值 `thinking`，侧边对话中还需开启 `includeThinking` 才显示思考块 |
 | `includeThinking` | `false` | 设置页开关（也可 patch）：是否收集 thinking/reasoning；工具/ACP 收进返回值 `thinking`，侧边对话中控制是否展示思考块 |
 | `useSsoAuthCredential` | `false` | 是否由 Host 用 `dsh-sso-mt` 换取受众为 1024 的员工 AT 并放进 `authCredential` 以减少 CIBA 授权。关闭：不携带该字段，1024 走自身沙箱票据/CIBA；开启：仅对 BootTicket / Token Exchange 沙箱模板生效，取票失败会省略票据、提示一次并退回 CIBA，不循环重试。工具、ACP、右侧栏共用 |
 
-旧 profile 中残留的 `mis` 会被忽略并告警一次；请把它从用户层补丁中删除。MIS 只来自 `dsh-sso-mt`，不存在第二种登录或手填入口。
+默认会话 ID 配置项已删除；工具模式未显式传入 `conversationId` 时使用该 DSH 会话记住的 ID，否则使用当前 DSH 会话 ID。旧 profile 中残留的 `mis` 会被忽略并告警一次，残留的默认 `conversationId` 会被静默忽略；请把它们从用户层补丁中删除。MIS 只来自 `dsh-sso-mt`，不存在第二种登录或手填入口。
 
 保存后 DSH 把这些值写进 profile 的**用户层**补丁（`~/.dsh/profiles/desktop/cordis.patch.yml` 的 `id: NexAudit-CatPawStudio` 条目），不会改动插件包目录。密钥值只在 Host 进程里，浏览器拿到的只有 `secrets: [{ path: ['apiKey'], set }]`。
 
@@ -94,7 +93,7 @@ NexAudit-CatPawStudio/
 - **dsh-ntr**：ACP 客户端 + 进程管理（拉起/握手/空闲释放/取消）。
 - **插件 `acp.js`**：只是一个 stdio ↔ Host 本地 socket 的薄代理；不再读取 profile/JSON/env 配置，也不接触 SSO。
 - **Host 侧 ACP 服务**：ACP 协议、实时配置读取和 MIS 解析都在 NexAudit Host 中；每个 socket 连接一个 `createAcpServer` 实例。NexAudit 插件启动时在 `$DSH_HOME/nexaudit/` 下创建本实例的 socket，并通过 `NEXAUDIT_ACP_SOCKET` 告诉 `acp.js` 连接（dsh-ntr 会继承 Host 的 `process.env`）。
-- **配置**：仍然只在【设置】→【灵猫】填写；每轮从实时配置和 `dsh-sso-mt` 身份解析，保存设置后下一句话立即生效，不用重启 DSH、bridge 或 NTR。
+- **配置**：仍然只在【设置】→【灵猫设置】填写；每轮从实时配置和 `dsh-sso-mt` 身份解析，保存设置后下一句话立即生效，不用重启 DSH、bridge 或 NTR。
 
 ### 配置 dsh-ntr
 
@@ -118,7 +117,7 @@ NexAudit-CatPawStudio/
 
 ### 行为与配置说明
 
-- 思考/推理过程默认不显示；在【设置】→【灵猫】打开 `includeThinking` 或 `includeReasoning` 后会以思考块展示。
+- 思考/推理过程默认不显示；在【设置】→【灵猫设置】打开 `includeThinking` 或 `includeReasoning` 后会以思考块展示。
 - 每个 ACP 会话独立维护自己的 1024 `conversationId`（首轮先用本地 `lc-acp-<uuid>` 会话 ID，1024 在 `meta`/`done` 里返回的 ID 优先覆盖），与工具模式的会话记忆互不影响；插件配置里的 `conversationId` 只对工具模式生效。
 - 旧的 `A1024_*` / `NEXAUDIT_SETTINGS` / `NEXAUDIT_PROFILE_PATCH` / `~/.1024/settings.json` 配置读取已全部移除；`acp.js` 未设置 `NEXAUDIT_ACP_SOCKET` 或 Host 未启用时会明确报错退出。
 - 错误（缺配置、HTTP 非 2xx、`error` 帧、超时）会以 `⚠️` 文本出现在对话里，bridge 进程不会退出；`session/cancel` 会中止 HTTP 流并以 `cancelled` 结束本轮。
@@ -156,15 +155,15 @@ dsh plugin --profile desktop add /Users/sun/mytools/code/nodejs/dsh-plugins/dsh-
 入参：
 
 - `message`（必填）：发给 1024 Agent 的完整问题，需自包含（对方看不到 DSH 侧上下文）。
-- `conversationId`：可选，指定要续接的 1024 会话 ID；不传则默认直接使用当前 DSH 会话 ID（`exec.agent.id`）作为 1024 会话 ID，同一 DSH 对话天然复用；配置了默认值或上一轮记住了其他 ID 时优先用它们。
+- `conversationId`：可选，指定要续接的 1024 会话 ID；不传则使用当前 DSH 会话记住的 ID，否则默认直接使用当前 DSH 会话 ID（`exec.agent.id`）作为 1024 会话 ID，同一 DSH 对话天然复用。
 - `newConversation`：可选，仅当用户明确要求重新开启一个对话时传 `true`，插件会忘掉记住的会话 ID，并基于 DSH 会话 ID 派生一个新 ID（`<dsh-session-id>-<8位随机hex>`）重新开始。
 - `systemPrompt`：本次覆盖系统提示词。
 - `model`：本次覆盖模型。
 - `includeReasoning`：本次是否要求 1024 返回推理内容。
 
-默认情况下，DSH 会话 ID 与 1024 `conversationId` 是同一个 ID：插件把 `exec.agent.id` 直接作为 `conversationId` 发给 1024，所以用户只需要认一个 ID，模型也无需每次回传；如果 1024 返回了不同的会话 ID（或显式传了 `conversationId` / 配置了默认值），插件会记住该 ID 并在本 DSH 对话后续调用中沿用。会话记忆按 `(baseUrl, channelKey, apiKey 指纹, 当前 SSO MIS)` 隔离；切换美团 SSO 账号或 1024 Key/Agent 后不会续接旧会话，并会使用新的派生会话 ID。不同 DSH 对话互不影响。该记忆保存在插件进程内存里，DSH 重启后会重新开始。所有入口请求固定 `persistSessionPointer: false`。
+默认情况下，DSH 会话 ID 与 1024 `conversationId` 是同一个 ID：插件把 `exec.agent.id` 直接作为 `conversationId` 发给 1024，所以用户只需要认一个 ID，模型也无需每次回传；如果 1024 返回了不同的会话 ID（或显式传了 `conversationId`），插件会记住该 ID 并在本 DSH 对话后续调用中沿用。会话记忆按 `(baseUrl, channelKey, apiKey 指纹, 当前 SSO MIS)` 隔离；切换美团 SSO 账号或 1024 Key/Agent 后不会续接旧会话，并会使用新的派生会话 ID。不同 DSH 对话互不影响。该记忆保存在插件进程内存里，DSH 重启后会重新开始。所有入口请求固定 `persistSessionPointer: false`。
 
-可选参数传 `null`、空字符串或空白都会被当成「未传」，回退到已记住的会话 / 配置默认值（`includeReasoning` 也接受 `'true'` / `'false'` 字符串）；只有非空且类型错误的值（如 `conversationId: 42`、`includeReasoning: 'maybe'`）才报错。
+可选参数传 `null`、空字符串或空白都会被当成「未传」，回退到已记住的会话 / DSH 会话 ID（`includeReasoning` 也接受 `'true'` / `'false'` 字符串）；只有非空且类型错误的值（如 `conversationId: 42`、`includeReasoning: 'maybe'`）才报错。
 
 返回值（canonical value，JSON Schema 严格约束）：
 
@@ -186,7 +185,7 @@ dsh plugin --profile desktop add /Users/sun/mytools/code/nodejs/dsh-plugins/dsh-
 
 ### 查询当前会话：`get_nexaudit_conversation`
 
-用户可以在对话里直接问“当前 1024 会话 ID 是多少？”，模型会调用 `get_nexaudit_conversation` 返回：当前 DSH 对话使用的 1024 `conversationId` 和 DSH session id；默认两者相同，返回文案会注明“与 1024 会话 ID 相同”；没有 DSH 会话标识且未配置默认 ID 时为空并说明下一次调用会由 1024 分配。它读取当前 `dsh-sso-mt` 身份（通常只读本地快照，快照未就绪时会尝试校验），不调用 1024。`ask_nexaudit_agent` 的结果末尾也始终显示 `conversationId=…`。
+用户可以在对话里直接问“当前 1024 会话 ID 是多少？”，模型会调用 `get_nexaudit_conversation` 返回：当前 DSH 对话使用的 1024 `conversationId` 和 DSH session id；默认两者相同，返回文案会注明“与 1024 会话 ID 相同”；没有 DSH 会话标识时为空并说明下一次调用会由 1024 分配。它读取当前 `dsh-sso-mt` 身份（通常只读本地快照，快照未就绪时会尝试校验），不调用 1024。`ask_nexaudit_agent` 的结果末尾也始终显示 `conversationId=…`。
 
 ## SSE 协议要点（`POST /openapi-v3/react/chat/stream`）
 

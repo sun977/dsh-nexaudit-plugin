@@ -18,7 +18,7 @@ const PACKAGE_NAME = PACKAGE_META.name
 test('Config declares every field volatile and keeps apiKey a Host-only secret', () => {
   assert.equal(Config.type, 'object')
   assert.deepEqual(Object.keys(Config.dict).sort(), [
-    'apiKey', 'baseUrl', 'channelKey', 'conversationId', 'includeReasoning', 'includeThinking', 'timeoutMs', 'useSsoAuthCredential',
+    'apiKey', 'baseUrl', 'channelKey', 'includeReasoning', 'includeThinking', 'timeoutMs', 'useSsoAuthCredential',
   ])
   for (const [key, field] of Object.entries(Config.dict)) {
     assert.equal(field.meta.volatile, true, `${key} must be volatile so 【设置】 can edit it live`)
@@ -30,11 +30,11 @@ test('Config declares every field volatile and keeps apiKey a Host-only secret',
 
   // Value constraints live on the schema, so a bad value is rejected before it
   // can be persisted into the profile patch and fail the next plugin load.
-  assert.throws(() => Config({ channelKey: 'bogus' }))
   assert.throws(() => Config({ timeoutMs: 0 }))
   assert.throws(() => Config({ baseUrl: 'ftp://example.com' }))
   assert.equal(Config.dict.timeoutMs.meta.default, 300000)
   assert.equal(Config.dict.baseUrl.meta.default, 'https://1024.sankuai.com')
+  assert.equal(Config.dict.conversationId, undefined)
 
   // What the Host does: resolve the schema, then simplify() the parsed value back into the patch.
   const [resolved] = z.resolve({}, Config)
@@ -430,14 +430,18 @@ test('client bundle registers under the package name and mounts the settings pag
   assert.ok(dicts?.zh && dicts?.en)
   assert.deepEqual(Object.keys(dicts.zh).sort(), Object.keys(dicts.en).sort())
 
-  assert.equal(world.registrations.length, 1)
+  assert.equal(world.registrations.length, 2)
   const { options, component } = world.registrations[0]
   assert.equal(options.name, 'settings.section')
   assert.equal(options.id, 'NexAudit-CatPawStudio')
   assert.equal(options.locale, 'settings.NexAudit-CatPawStudio')
   assert.equal(typeof options.order, 'number')
-  assert.equal(options.label(), '灵猫')
+  assert.equal(options.label(), '灵猫设置')
   assert.equal(typeof component, 'function')
+  const iconRegistration = world.registrations.find((entry) => entry.options.name === 'settings.section.icon')
+  assert.ok(iconRegistration)
+  assert.equal(iconRegistration.options.id, 'NexAudit-CatPawStudio')
+  assert.equal(typeof iconRegistration.component, 'function')
 })
 
 test('client form stages edits, writes apiKey through a path op, and keeps it on blank drafts', async () => {
@@ -472,24 +476,17 @@ test('client form stages edits, writes apiKey through a path op, and keeps it on
 
   // blank apiKey draft: saving an ordinary field never touches the stored key
   world.mutations.length = 0
-  face.edit('conversationId', 'conv-42')
+  face.edit('baseUrl', 'https://1024.inf.test.sankuai.com')
   face.save()
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(world.mutations.length, 1)
-  assert.deepEqual(world.mutations[0].ops, [{ op: 'set', path: ['conversationId'], value: 'conv-42' }])
+  assert.deepEqual(world.mutations[0].ops, [
+    { op: 'set', path: ['baseUrl'], value: 'https://1024.inf.test.sankuai.com' },
+  ])
 
-  // invalid channelKey blocks the save; '' stores the empty channelKey on purpose
-  world.mutations.length = 0
-  face.edit('channelKey', 'bogus')
-  assert.equal(store.getSnapshot().invalid, true)
-  face.save()
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(world.mutations.length, 0)
-  face.edit('channelKey', '')
-  assert.equal(store.getSnapshot().invalid, false)
-  face.save()
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.deepEqual(world.mutations[0].ops, [{ op: 'set', path: ['channelKey'], value: '' }])
+  // channelKey and conversationId are no longer editable settings fields.
+  assert.equal(store.getSnapshot().channelKey, undefined)
+  assert.equal(store.getSnapshot().conversationId, undefined)
 
   // the configured badge follows the Host describe mirror
   world.setSecret(false)
@@ -548,13 +545,26 @@ test('the page renders the form with a secret field, the editable fields, and th
 
   const byType = (type) => nodes.filter((node) => node.type === type)
   assert.equal(byType('SettingsForm').length, 1)
-  assert.equal(byType('SettingsValueField').length, 4)
+  assert.equal(byType('SettingsValueField').length, 3)
   assert.deepEqual(byType('SettingsValueField').map((node) => node.props.id), [
     'plugin-config-1024-baseUrl',
     'plugin-config-1024-channelKey',
     'plugin-config-1024-timeoutMs',
-    'plugin-config-1024-conversationId',
   ])
+  const channelField = byType('SettingsValueField').find((node) => node.props.id === 'plugin-config-1024-channelKey')
+  assert.equal(channelField.props.text, 'openapi')
+  assert.equal(channelField.props.disabled, true)
+
+  // The API key sits directly below BaseUrl, before the remaining fields.
+  const formChildren = byType('SettingsForm')[0].children
+  assert.ok(Array.isArray(formChildren))
+  const baseIndex = formChildren.findIndex((node) => node.type === 'SettingsValueField' && node.props.id === 'plugin-config-1024-baseUrl')
+  const secretIndex = formChildren.findIndex((node) => node.type === 'SettingsSecretField' && node.props.id === 'plugin-config-1024-apiKey')
+  const channelIndex = formChildren.findIndex((node) => node.type === 'SettingsValueField' && node.props.id === 'plugin-config-1024-channelKey')
+  assert.equal(baseIndex, 1)
+  assert.equal(secretIndex, baseIndex + 1)
+  assert.ok(secretIndex < channelIndex)
+  assert.equal(formChildren[baseIndex].props.label, 'BaseUrl')
 
   // The two boolean switches render as checkboxes, so every volatile schema
   // field is visible in the settings page.
