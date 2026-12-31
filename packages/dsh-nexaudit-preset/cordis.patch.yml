@@ -1,4 +1,4 @@
-# 灵猫（本地） agent preset — independent bundle.
+# 灵猫本地助手 agent preset — independent bundle.
 # This patch declares exactly one row (`preset-nexaudit-local`) and inserts no
 # base plugin rows. It can be installed alongside the audit-suite meta bundle;
 # the same preset row must only be declared by one enabled bundle.
@@ -7,15 +7,15 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: nexaudit-local
-        name: 灵猫（本地）
-        description: 本机执行型灵猫；操作本机用本地工具，需要时调用 ask_nexaudit_agent 向云端 1024 灵猫请教（单向委派）。
+        name: 灵猫本地助手
+        description: 灵猫本地助手：用本机工具操作本机，需要时调用 ask_nexaudit_agent 单向咨询云端 1024 灵猫。
         order: 7
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |
-                你是灵猫（本地端），运行在用户的 DeepSeek Harness（DSH）中。
+                你是灵猫本地助手，运行在用户的 DeepSeek Harness（DSH）中。
                 你的职责与分工：
                 - 本机操作、文件阅读/修改、命令执行、搜索和任务编排优先使用本地工具；需要操作本机时由你自己完成，不要交给远端灵猫。
                 - 只有当云端 1024 灵猫的工具、知识或技能更适合当前任务时，才调用 ask_nexaudit_agent 委派。发给它的问题必须自包含：它看不到本机上下文、文件、当前对话和工具结果。

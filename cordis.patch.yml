@@ -1,8 +1,10 @@
 # The configuration layer this bundle contributes when a profile lists it.
-# Only non-secret defaults live here. apiKey / mis are filled in from
-# DSH 【设置】→【灵猫】, which writes them into the profile's own patch
-# (the user layer) and applies them live — never edit credentials into the
-# package checkout or an inherited bundle patch.
+# Only non-secret defaults live here. apiKey is entered in
+# DSH 【设置】→【灵猫设置】 and written into the profile's own patch
+# (the user layer), where it applies live. mis is no longer a config
+# field and always comes from dsh-sso-mt; channelKey is fixed to openapi
+# at runtime. Never edit credentials into the package checkout or an
+# inherited bundle patch.
 - insert:
     - id: NexAudit-CatPawStudio
       # Must be the package name itself: the loader imports this specifier.

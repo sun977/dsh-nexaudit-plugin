@@ -1,7 +1,16 @@
-# NexAudit-CatPawStudio 集成 ACP Bridge 实施方案
+# NexAudit-CatPawStudio 集成 ACP Bridge 实施方案（历史设计记录）
 
-> 版本：v1.0 ｜ 日期：2026-12-22 ｜ 状态：已实施（入口 `acp.js`，接入说明见 README「NTR 直连模式」）
-> 目标：一个插件、一份配置、两种用法——工具调用照旧可用，同时 DSH NTR 模式可以直接和 1024 Agent 对话。
+> 版本：v1.1 ｜ 更新日期：2026-12-31
+> 状态：原方案已实施，但架构随后已重构；**当前实现以 [README.md](../README.md)「NTR 直连模式」和 [DETAIL.md](./DETAIL.md)「NTR 直连模式（ACP）」为准**。
+>
+> **重要：本文 §2–§8 记录的是 2026-12-22 的初版设计（ACP 服务端在 `acp.js` 子进程里、子进程自己读 profile/env、配置里还有 `mis` 和默认 `conversationId`）。2026-12-31 已改为 ACP 服务端在 Host 内运行：**
+>
+> - `acp.js` 只做 stdio ↔ Host 本地 socket 的薄代理，不读 profile/JSON/env 配置，不接触 SSO；
+> - 配置与身份统一由 Host 读取实时配置和 `dsh-sso-mt`，socket 路径由 Host 通过 `NEXAUDIT_ACP_SOCKET` 传给子进程（dsh-ntr 会继承 Host `process.env`，已实机验证）；
+> - `mis` 手填、默认 `conversationId`、`A1024_*` / `NEXAUDIT_SETTINGS` / `NEXAUDIT_PROFILE_PATCH` / `~/.1024/settings.json` 读取均已移除；
+> - 当前 ACP 仍明确不支持 `session/load`，空闲释放后无法恢复旧会话，NTR Agent 的「空闲释放覆盖」应设为 `0`。
+>
+> 下文保留历史设计过程，其中的旧架构图、配置优先级、`loadBridgeConfig`、旧入口示例与旧测试计划**不再代表当前实现**；不要按 §5–§8 的旧步骤部署。
 
 ---
 

@@ -1,9 +1,9 @@
 {
   "name": "@local/NexAudit-CatPawStudio",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "private": true,
   "type": "module",
-  "description": "NexAudit (灵猫): call 1024 platform agents from DeepSeek Harness through the OpenAPI SSE stream endpoint.",
+  "description": "NexAudit Integration (灵猫功能接入): use 1024 platform agents in DeepSeek Harness through tools, native right-sidebar chat, or NTR/ACP, plus the 灵猫本地助手 local preset.",
   "author": "Sun977",
   "main": "./index.js",
   "exports": {
@@ -46,7 +46,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "icon.png"
   ],
   "scripts": {
     "test": "node --import ./test/schemastery-hook.mjs --test test/*.test.mjs"

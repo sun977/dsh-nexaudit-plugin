@@ -3,15 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "灵猫（本地）agent preset for DeepSeek Harness: local machine tools plus the remote 灵猫 delegation tool.",
+  "description": "灵猫本地助手（NexAudit Local Assistant）Agent preset for DeepSeek Harness: local machine tools plus one-way delegation to the remote NexAudit agent.",
   "author": "Sun977",
+  "icon": "./icon.png",
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.png",
+    "./package.json": "./package.json"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
   },
   "files": [
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.png",
+    "README.md"
   ],
   "engines": {
     "dsh": ">=0.4.0-rc.1"

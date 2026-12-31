@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "NexAudit",
-    "description": "NexAudit: call 1024 platform agents through the OpenAPI SSE stream endpoint. author Sun977.",
+    "title": "NexAudit Integration",
+    "description": "NexAudit Integration (灵猫功能接入): use 1024 agents in DeepSeek Harness through tools, native right-sidebar chat, or NTR/ACP, with the 灵猫本地助手 local preset. Author Sun977.",
     "detail": "docs/DETAIL.md"
   }
 }

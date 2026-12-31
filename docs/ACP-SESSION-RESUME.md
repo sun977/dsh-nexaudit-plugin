@@ -5,6 +5,12 @@
 
 ---
 
+> **当前状态（2026-12-31 更新）：本文仍是未实施方案，当前插件不支持 `session/load`。**  
+> ACP 服务端现在运行在 Host 内，但会话表仍只存在于单个 socket 连接的生命周期里；`initialize` 返回 `loadSession: false`，`session/load` 返回 `-32601`。空闲释放或 `acp.js` 退出后，NTR 会提示 `agent "..." does not advertise the loadSession capability; start a new session`，需要新建会话。当前的规避方式是 NTR Agent 的「空闲释放覆盖（毫秒）」填 `0`。  
+> 本文中的“当前 ACP bridge”指 2026-12-23 的旧架构；实现时应以 [README.md](../README.md) 和 [DETAIL.md](./DETAIL.md) 的 Host 化架构为准，不要把 `loadSession: false` 改成 `true` 而不完整实现持久化和历史回放。
+
+---
+
 ## 1. 问题与结论
 
 当前 ACP bridge 的会话只存在于进程内 `sessions` Map 中：

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "NexAudit Local Assistant",
+    "description": "NexAudit Local Assistant: standalone local agent preset for DeepSeek Harness. Use local bash, file, search and task tools on this machine, and delegate one-way through ask_nexaudit_agent when remote help is needed. The remote agent cannot operate this machine. Author Sun977."
+  }
+}
