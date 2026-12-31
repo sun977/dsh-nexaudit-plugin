@@ -184,7 +184,7 @@ test('chat list, history (with tool calls) and image upload use the 1024 REST en
         result: {
           records: [
             { id: 102, messageRole: 'assistant', messageContent: '回答', messageContentType: 'TEXT', modelName: 'm', createTime: '2026-12-02 10:01:00', token: { totalTokens: 5 } },
-            { id: 101, messageRole: 'user', messageContent: '问题', messageContentType: 'TEXT', createTime: '2026-12-02 10:00:30' },
+            { id: 101, messageRole: 'user', messageContent: '问题 [图像: https://assets.example/pic.png]', messageContentType: 'TEXT', createTime: '2026-12-02 10:00:30' },
           ],
           page: 1, size: 20, total: 2, pages: 1,
         },
@@ -225,6 +225,7 @@ test('chat list, history (with tool calls) and image upload use the 1024 REST en
   assert.equal(history.messages.length, 2)
   assert.deepEqual(history.messages.map((message) => message.role), ['user', 'assistant'])
   assert.equal(history.messages[0].content, '问题')
+  assert.deepEqual(history.messages[0].images, ['https://assets.example/pic.png'])
   assert.equal(history.messages[1].toolCalls[0].toolName, 'db_query')
   assert.equal(history.messages[1].toolCalls[0].status, 'done')
   const messagesReq = requests.find((item) => item.url === '/openapi-v2/ai-message/conversation/messages')

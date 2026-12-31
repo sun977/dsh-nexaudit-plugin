@@ -88,6 +88,27 @@ async function apiCall(config, path, body, signal) {
   return parsed.result
 }
 
+/**
+ * 1024 history stores user images inline as `[图像: https://...]` (or
+ * `[图片: ...]`) inside messageContent. Extract them so the native page can
+ * render the original image again after switching / refreshing.
+ *
+ * @param {string} content
+ */
+export function extractUserImageContent(content) {
+  const images = []
+  let text = typeof content === 'string' ? content : ''
+  text = text.replace(/\[(?:图像|图片)\s*[:：]\s*(https?:\/\/[^\]\s]+)\]/g, (_match, url) => {
+    images.push(url)
+    return ''
+  })
+  text = text.replace(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g, (_match, url) => {
+    images.push(url)
+    return ''
+  })
+  return { content: text.replace(/[ \t]+\n/g, '\n').trim(), images: [...new Set(images)] }
+}
+
 /** @param {any} record */
 function serializeConversation(record) {
   return {
@@ -497,6 +518,12 @@ export class NexAuditChatService {
         createdAt: item.createTime || '',
         tokens: item.token || null,
         toolCalls: [],
+        images: [],
+      }
+      if (role === 'user') {
+        const extracted = extractUserImageContent(message.content)
+        message.content = extracted.content
+        message.images = extracted.images
       }
       if (role === 'assistant' && message.id !== '') {
         try {
