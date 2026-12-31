@@ -118,7 +118,7 @@ NexAudit-CatPawStudio/
 ### 行为与配置说明
 
 - 思考/推理过程默认不显示；在【设置】→【灵猫设置】打开 `includeThinking` 或 `includeReasoning` 后会以思考块展示。
-- 每个 ACP 会话独立维护自己的 1024 `conversationId`（首轮先用本地 `lc-acp-<uuid>` 会话 ID，1024 在 `meta`/`done` 里返回的 ID 优先覆盖），与工具模式的会话记忆互不影响；插件配置里的 `conversationId` 只对工具模式生效。
+- 每个 ACP 会话独立维护自己的 1024 `conversationId`（首轮先用本地 `lc-acp-<uuid>` 会话 ID，1024 在 `meta`/`done` 里返回的 ID 优先覆盖），与工具模式的会话记忆互不影响；插件配置不再提供默认会话 ID。
 - 旧的 `A1024_*` / `NEXAUDIT_SETTINGS` / `NEXAUDIT_PROFILE_PATCH` / `~/.1024/settings.json` 配置读取已全部移除；`acp.js` 未设置 `NEXAUDIT_ACP_SOCKET` 或 Host 未启用时会明确报错退出。
 - 错误（缺配置、HTTP 非 2xx、`error` 帧、超时）会以 `⚠️` 文本出现在对话里，bridge 进程不会退出；`session/cancel` 会中止 HTTP 流并以 `cancelled` 结束本轮。
 - 不支持 `session/load`：ACP 会话表保存在 Host 的该 socket 连接实例中，`acp.js` 退出/被回收或 Host 卸载后会丢失协商标识，需要新建会话重开，所以空闲释放仍建议填 `0`、对话中不要重启 DSH。NTR 源码与启动方式无需改动。

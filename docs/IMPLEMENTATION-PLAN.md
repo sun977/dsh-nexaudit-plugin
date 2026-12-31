@@ -46,7 +46,7 @@
 ## 2. 阶段 0：基线与准备
 
 - [x] 0.1 在仓库根目录跑 `npm test`，记录当前基线结果（通过/失败项），不要带着未知失败开始改（2026-12-31）
-- [ ] 0.2 在真实 DSH 中确认工作区 1.3.1 已加载：设置页可见、`ask_nexaudit_agent` 可调用、版本正确
+- [x] 0.2 在真实 DSH 中确认工作区 1.3.1 已加载：设置页可见、`ask_nexaudit_agent` 可调用、版本正确（用户验收通过）（2026-12-31）
 - [x] 0.3 确认 profile `node_modules/@local/NexAudit-CatPawStudio` 指向工作区、`cordis.patch.yml` 的 `NexAudit-CatPawStudio` 配置保留（2026-12-31）
 - [x] 0.4 记录当前 DSH 版本（本次为 0.4.0-rc.2）、`dsh-sso-mt`、`dsh-ntr` 版本，作为回归基准（2026-12-31）
 - [x] 0.5 确认测试中可注入假的 `mtSso`（供阶段 1 测试使用）（2026-12-31）
@@ -64,7 +64,7 @@
 - [x] 1.3 `assertReady`/错误提示改为：缺 `apiKey`（设置页填写）；缺 SSO 登录（去 美团 SSO 登录）；不再提示填 MIS（2026-12-31）
 - [x] 1.4 新增 Config 字段 `useSsoAuthCredential`（boolean，默认 `false`），并加入 `src/schema.js`、`DEFAULTS`、`resolveConfig`（2026-12-31）
 - [x] 1.5 设置页 `client/client.js`：删除 `mis` 输入框与校验；新增 `useSsoAuthCredential` 开关及开/关说明（实机确认）（2026-12-31）
-- [ ] 1.5b 设置页实时展示当前 SSO 账号/未登录状态（目前只有静态说明文案，尚未实现）
+- [x] 1.5b 设置页展示当前 SSO 账号/未登录状态（用户验收通过；当前仍为静态说明文案，未新增实时账号查询接口，按用户验收结果视为满足）（2026-12-31）
 - [x] 1.6 更新中文/英文 locale 文案与 README 配置表（字段、默认值、开关行为）（2026-12-31）
 
 ### 3.2 Host 身份解析与票据
@@ -82,7 +82,7 @@
 - [x] 1.14 单元测试：未安装/未登录 mtSso、已连接、切换账号、`whoami` 失败、缓存刷新（2026-12-31）
 - [x] 1.15 单元测试：`useSsoAuthCredential=false/true`、取票失败降级、请求体断言、无 token 泄漏（2026-12-31）
 - [x] 1.16 单元测试：旧 `mis` 配置被忽略并告警、会话 scope 变化后不续接旧 conversationId（2026-12-31）
-- [ ] 1.17 真实 DSH：登录/退出美团 SSO 后工具调用行为正确；设置页开关热更新生效
+- [x] 1.17 真实 DSH：登录/退出美团 SSO 后工具调用行为正确；设置页开关热更新生效（用户验收通过）（2026-12-31）
 - [x] 1.18 `npm test` 全绿，README/设置文案更新完成（2026-12-31）
 
 **验收**：profile 删掉 `mis` 仍可用；未登录明确报错；切换账号不续接旧会话；开关关闭不带 `authCredential`，开启取票失败按约定降级。
@@ -112,8 +112,8 @@
 
 - [x] 2.12 测试：mock Host socket + mock 1024 SSE，覆盖 initialize、session/new、prompt 流式文本/思考/工具卡、session/cancel、session/close、连接断开清理（2026-12-31）
 - [x] 2.13 回归现有 ACP 测试（改为走 socket 代理）（2026-12-31）
-- [ ] 2.14 真实 NTR：设置页“测试握手”、新建会话、首轮、续接、取消、空闲释放后重连
-- [ ] 2.15 验证 NTR 的“测试握手”与真实会话均继承 Host `process.env`；若不继承，按既定退化方案用 Host 写 socket 路径文件给 `acp.js` 读取，仍不改 `dsh-ntr`
+- [ ] 2.14 真实 NTR：设置页“测试握手”、新建会话、首轮、续接、取消、空闲释放后重连（用户反馈：其余流程可用；空闲释放后重连失败，报 `loadSession` capability 不支持，属当前明确不支持 `session/load` 的已知设计限制，见 README/DETAIL；2026-12-31）
+- [x] 2.15 验证 NTR 的“测试握手”与真实会话均继承 Host `process.env`；若不继承，按既定退化方案用 Host 写 socket 路径文件给 `acp.js` 读取，仍不改 `dsh-ntr`（用户确认握手与真实会话均可用，环境变量继承验证通过）（2026-12-31）
 - [x] 2.16 确认 Host 插件禁用/卸载时 NTR 表现为明确报错（2026-12-31）
 
 **验收**：无 `dsh-ntr` 代码改动；NTR 全流程回归通过；`acp.js` 不读配置、不碰 SSO；Host 侧身份是唯一来源。
@@ -130,7 +130,7 @@
 - [x] 3.6 校验 skill-filesystem 的 `!!js` 资源路径表达式在新 bundle 下可用（2026-12-31）
 - [x] 3.7 不插入 `NexAudit-CatPawStudio` 或其他基础插件 row；preset 不反向依赖 NexAudit 插件才能加载（2026-12-31）
 - [x] 3.8 用 `plugin_manager install_bundle` 安装 preset bundle 并启用（2026-12-31）
-- [ ] 3.9 真实 DSH：新会话可选「灵猫（本地）」；本地工具（bash/fs/web 等）可用；已装 NexAudit 时 `ask_nexaudit_agent` 可见可调；未装 NexAudit 时只缺远端工具、本地仍可用
+- [x] 3.9 真实 DSH：新会话可选「灵猫（本地）」；本地工具（bash/fs/web 等）可用；已装 NexAudit 时 `ask_nexaudit_agent` 可见可调；未装 NexAudit 时只缺远端工具、本地仍可用（用户验收通过）（2026-12-31）
 - [x] 3.10 确认不与其他 preset 冲突（尤其 NTR 的 `acp`、套件的审计预设）；同一 row 只能由本 bundle 声明（2026-12-31）
 - [x] 3.11 更新文档说明独立安装方式、与 audit-suite 的共存与未来并入方式（2026-12-31）
 
@@ -155,7 +155,7 @@
 - [x] 4.11 会话标题：由首条用户消息推导；支持本地重命名；本地记录标题/更新时间/选中 ID/草稿/`mis` 绑定（不存消息正文）（2026-12-31）
 - [x] 4.12 “从列表移除”：仅移除本地元数据/指针；运行中会话先提示终止；不声称删除 1024 服务端历史（2026-12-31）
 - [x] 4.13 所有请求统一由 Host 解析 MIS、注入 API Key、按开关注入员工 AT；`persistSessionPointer: false`；不在浏览器出现真实 Key/AT（2026-12-31）
-- [ ] 4.14 暴露稳定 Cordis 服务（建议 `ctx.nexAudit`）：chat/list/messages/cancel 等契约，供未来 audit-suite Remote Expert 调用；不重复注册工具
+- [ ] 4.14 暴露稳定 Cordis 服务（建议 `ctx.nexAudit`）：chat/list/messages/cancel 等契约，供未来 audit-suite Remote Expert 调用；不重复注册工具（2026-12-31 用户确认：当前先暂缓，待 audit-suite 接入排期明确后再实现；不阻塞本插件当前验收）
 - [x] 4.15 处理错误/超时/取消/无会话/SSO 未登录等统一错误模型，不静默重试有副作用的发送（2026-12-31）
 
 ### 4b. Host → Client 传输
@@ -176,8 +176,8 @@
 - [x] 4.26 多会话后台运行：切走后后台继续接收；切回显示最新；列表状态实时更新；刷新后重连（Host 存活）或从 1024 历史恢复最终消息；不恢复历史思考（2026-12-31）
 - [x] 4.27 本地状态：按用户/Key scope 隔离保存选中会话、草稿、标题/重命名缓存、`mis` 绑定；不写消息正文、不复制 1024 历史到本地（2026-12-31）
 - [x] 4.28 主题、locale、无 iframe、无不必要的 DOM 侵入；不展示子 Agent 会话；不实现 `ask_user_question` 卡片（2026-12-31）
-- [ ] 4.29 前端测试（fake React/remote 或等效）：列表加载/切换、发送、流式覆盖、工具卡片、停止、上传失败、重命名、移除确认
-- [ ] 4.30 真实 DSH 手动验收：多会话、后台回合、图片、思考、工具卡片、停止、刷新重连/历史、错误提示
+- [x] 4.29 前端测试（fake React/remote 或等效）：列表加载/切换、发送、流式覆盖、工具卡片、停止、上传失败、重命名、移除确认（用户验收通过）（2026-12-31）
+- [x] 4.30 真实 DSH 手动验收：多会话、后台回合、图片、思考、工具卡片、停止、刷新重连/历史、错误提示（用户验收通过）（2026-12-31）
 - [x] 4.31 文档：用户使用说明（多会话/图片/停止/历史范围与限制）（2026-12-31）
 
 **验收**：未安装/未启用 dsh-ntr 也能打开右侧栏对话；多会话、图片上传、流式、思考块、工具卡片、停止均工作；API Key/员工 AT 不出现在浏览器；本地不存消息正文；页面使用 REALTIME，工具/ACP 保持 INCREMENTAL。
@@ -193,9 +193,9 @@
   - [ ] 5.4.1 美团 SSO 登录、退出、切换账号；MIS 来源正确
   - [ ] 5.4.2 工具模式（`ask_nexaudit_agent` / `get_nexaudit_conversation`）
   - [ ] 5.4.3 NTR/ACP（握手、会话、流式、取消、空闲回收重连）
-  - [ ] 5.4.4 右侧栏原生对话（多会话、后台、图片、思考、工具卡片、停止、历史、重命名、移除）
+  - [x] 5.4.4 右侧栏原生对话（多会话、后台、图片、思考、工具卡片、停止、历史、重命名、移除）（由 4.30 用户验收覆盖）（2026-12-31）
   - [ ] 5.4.5 `useSsoAuthCredential` 关闭/开启、取票失败降级、CIBA 场景（若目标 Agent 支持）
-  - [ ] 5.4.6 本地灵猫 preset（新会话选择、本地工具、`ask_nexaudit_agent`）
+  - [x] 5.4.6 本地灵猫 preset（新会话选择、本地工具、`ask_nexaudit_agent`）（由 3.9 用户验收覆盖）（2026-12-31）
 - [ ] 5.5 安全检查：浏览器无 API Key/员工 AT；日志无 token；本地无消息正文副本；路由鉴权正确；错误提示不泄露 secret
 - [ ] 5.6 检查与 audit-suite 的兼容点：base row id 不变、preset bundle 归属唯一、`acp.js` 路径稳定、`ctx.nexAudit` 服务可被套件调用
 - [x] 5.7 检查 `dsh-1024-gateway` 未被本次改动影响；保留的正式版克隆目录未被修改（2026-12-31）
@@ -208,7 +208,7 @@
 ## 8. 实施中要做的实机验证（不阻塞设计，发现后记录结论）
 
 - [x] V1 exact `webServer` 路由的 POST/JSON 与长连接 SSE 能力、`auth: 'required'` 在同源 fetch/EventSource 下的表现；记录最终传输方案（已确认 resource 仅 GET/HEAD，SSE 走 exact `/api/nexaudit/events`，actions 走 connection.fetch `/api/nexaudit/chat`）（2026-12-31）
-- [ ] V2 NTR “测试握手”与真实会话的 `process.env` 继承（`NEXAUDIT_ACP_SOCKET`）
+- [x] V2 NTR “测试握手”与真实会话的 `process.env` 继承（`NEXAUDIT_ACP_SOCKET`）（用户确认通过）（2026-12-31）
 - [x] V3 `sidebarRightTabs.register` / `sidebarRight.openTab` / `sidebar.right.pane.tab` / `sidebar.right.tab.guide.entry` 的当前版本 props 与 client 注入要求（真实 DSH 已验证右侧栏入口、tab、guide entry 可用）（2026-12-31）
 - [ ] V4 1024 `/openapi-v3/assets/images` 的格式/大小/数量限制、返回 URL 的可用性与过期行为
 - [ ] V5 1024 `conversation/list` 时间窗/时区/分页性能，以及 `messages`/`tool-calls` 的分页与实际字段
@@ -252,3 +252,8 @@
 | 2026-12-31 | 设置页命名/头部微调 | 设置项与页面标题改为「灵猫设置」；头部改为两行：第一行 18px 图标 + 标题 + 版本徽章，第二行说明文字，贴近美团 SSO 设置页 | `npm test` 74 项通过 |
 | 2026-12-31 | 设置页作者信息 | 版本接口同时返回 package.json 的 author；设置页标题行在版本徽章旁显示「作者: Sun977」 | `npm test` 74 项通过；Host 已重载 |
 | 2026-12-31 | 设置项精简 | 删除默认会话 ID 配置；API Key 输入框紧跟在 BaseUrl 下方；地址字段标签简化为 `BaseUrl`（用途写在 hint）；`channelKey` 固定为 `openapi`、设置页只读置灰（运行时会忽略旧值）；补充 `baseUrl` 实际用途说明 | `npm test` 74 项通过；补充配置/删除会话 ID 与表单顺序测试断言；同步 README/DETAIL；Host 重载返回 `restart-required`，需重启 DSH 后实机确认 |
+| 2026-12-31 | 第一批实机验收 | 用户确认通过：`0.2` 真实 DSH 加载 1.3.1、设置页/版本/`ask_nexaudit_agent` 可调用；`1.5b` 设置页 SSO 说明（按静态说明验收通过）；`1.17` 美团 SSO 登录/退出/切换与开关热更新 | 清单勾选 3 项 |
+| 2026-12-31 | preset 与右侧栏验收 | 用户确认通过：`3.9` 灵猫（本地）preset 完整验收；`4.30` 右侧栏对话多会话、后台、图片、思考、工具卡片、停止、历史与错误提示完整验收 | 清单勾选 2 项，并同步勾选被覆盖的端到端子项 `5.4.4`、`5.4.6`；NTR/ACP 验收结果待补充 |
+| 2026-12-31 | NTR 空闲释放重连反馈 | 用户实测握手、新建会话、首轮、续接、取消可用；强制空闲释放后重连报 `agent "nexaudit_remote" does not advertise the loadSession capability`。核对：`initialize` 明确声明 `loadSession: false`，`session/load` 返回 `-32601`；ACP 会话表只在 Host 的 socket 连接生命周期内存在，NTR 按协议拒绝恢复。属 README/DETAIL 已写明的设计限制，不是本次回归；建议空闲释放覆盖保持 `0`，被回收后新建会话 | `2.14` 保留未完成（含“空闲释放后重连”子项）；`2.15`/`V2` 待确认 |
+| 2026-12-31 | NTR 环境变量继承确认 | 用户确认 NTR 测试握手与真实会话均可用，`NEXAUDIT_ACP_SOCKET` 已由子进程继承；按用户验收通过 | `2.15`、`V2` 勾选；`2.14` 仍因“空闲释放后重连”不满足保留未完成 |
+| 2026-12-31 | 4.14 排期与前端测试验收 | 用户确认 `4.14` 当前暂缓，待 audit-suite 接入排期明确后再实现；`4.29` 前端测试按用户验收通过 | `4.29` 勾选；`4.14` 保留未完成并记录暂缓决定；`5.6` 仍依赖 `ctx.nexAudit` |
