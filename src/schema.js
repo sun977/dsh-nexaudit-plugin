@@ -33,9 +33,6 @@ export const Config = z.object({
   apiKey: live(z.string()
     .role('secret')
     .description('1024 API Key（rmk_ 开头），在 1024 管理台的渠道接入 / OpenApi 生成')),
-  mis: live(z.string()
-    .description('你的员工 MIS（如 sunhaobo05），1024 用它隔离会话沙箱')
-    .default(DEFAULTS.mis)),
   channelKey: live(z.union(['', 'openapi', 'dx'])
     .description('渠道标识：openapi 使用独立 OpenAPI 渠道；dx 或留空为默认渠道')
     .default(DEFAULTS.channelKey)),
@@ -44,11 +41,14 @@ export const Config = z.object({
     .description('单次 SSE 调用的最长等待时间（毫秒），默认 300000')
     .default(DEFAULTS.timeoutMs)),
   includeReasoning: live(z.boolean()
-    .description('是否把 1024 的 reasoning 块作为工具结果返回')
+    .description('是否请求 1024 返回 reasoning 内容（工具/ACP 收进 thinking；侧边对话还需开启 includeThinking 才展示）')
     .default(DEFAULTS.includeReasoning)),
   includeThinking: live(z.boolean()
-    .description('是否把 1024 的 thinking 块作为工具结果返回')
+    .description('是否收集 1024 的 thinking / reasoning 内容（工具/ACP 收进 thinking；侧边对话中控制是否展示思考块）')
     .default(DEFAULTS.includeThinking)),
+  useSsoAuthCredential: live(z.boolean()
+    .description('是否用 dsh-sso-mt 换取员工 AT 并随 1024 请求发送以减少 CIBA 授权。默认关闭；仅对 BootTicket / Token Exchange 沙箱模板生效；开启后取票失败会省略票据并提示一次，退回 1024 的 CIBA 链路')
+    .default(DEFAULTS.useSsoAuthCredential)),
   conversationId: live(z.string()
     .description('可选的默认会话 ID；留空时直接使用当前 DSH 会话 ID 作为 1024 会话 ID，之后同一 DSH 对话自动沿用；填写后优先于 DSH 会话 ID')
     .default(DEFAULTS.conversationId)),

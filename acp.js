@@ -1,44 +1,64 @@
 #!/usr/bin/env node
 /**
- * ACP bridge entrypoint for DeepSeek Harness NTR mode.
+ * stdio ↔ Host ACP socket proxy for dsh-ntr.
  *
- * Point dsh-ntr's agent launch command at this file:
- *   node <path-to-plugin>/acp.js
+ * `dsh-ntr` still launches `node acp.js`; the ACP server, config and
+ * `dsh-sso-mt` identity resolution live in the NexAudit Host plugin. This
+ * process only forwards ACP JSON-RPC frames over the local socket named by
+ * `NEXAUDIT_ACP_SOCKET` (set by the Host plugin and inherited by NTR children).
  *
- * Credentials and 1024 settings come from the same 【设置】→【灵猫】 profile row
- * the plugin's tool mode uses (see `loadBridgeConfig` in src/config.js), so
- * there is one place to configure and no environment variables are required.
- * This process behaves as an ACP v1 agent over stdio; dsh-ntr owns its
- * lifecycle.
+ * stdout carries ACP protocol frames only; diagnostics go to stderr.
  */
 
-import { createRequire } from 'node:module'
+import net from 'node:net'
 
-import { createAcpServer } from './src/acp-server.js'
-import { loadBridgeConfig } from './src/config.js'
-
-const pkg = createRequire(import.meta.url)('./package.json')
-
-// A closed stdout (client gone) must not crash the process with EPIPE before
-// the stdin close handler exits cleanly.
 process.stdout.on('error', () => {})
 
-const server = createAcpServer({
-  input: process.stdin,
-  output: process.stdout,
-  error: process.stderr,
-  loadConfig: () => loadBridgeConfig(),
-  version: pkg.version,
-})
+const socketPath = typeof process.env.NEXAUDIT_ACP_SOCKET === 'string'
+  ? process.env.NEXAUDIT_ACP_SOCKET.trim()
+  : ''
 
-server.start()
+if (socketPath === '') {
+  process.stderr.write(
+    '[NexAudit][acp] NEXAUDIT_ACP_SOCKET 未设置：请确认 DSH 已加载并启用 NexAudit 插件（acp.js 本身不再读取配置或登录 SSO）。\n',
+  )
+  process.exit(1)
+}
 
+let connected = false
+let inputEnded = false
 let exiting = false
-const shutdown = () => {
+const exit = (code) => {
   if (exiting) return
   exiting = true
-  server.stop()
-  process.exit(0)
+  process.exit(code)
 }
-process.stdin.on('close', shutdown)
-process.stdin.on('end', shutdown)
+
+const socket = net.connect(socketPath)
+
+socket.on('connect', () => {
+  connected = true
+  process.stdin.pipe(socket, { end: false })
+  socket.pipe(process.stdout, { end: false })
+  if (inputEnded) socket.end()
+})
+
+socket.on('error', (error) => {
+  process.stderr.write(
+    `[NexAudit][acp] 无法连接 Host ACP socket（${socketPath}）：${error.message}。请确认 DSH 正在运行且 NexAudit 插件已启用。\n`,
+  )
+  exit(1)
+})
+
+socket.on('close', () => {
+  // ACP stdout has been flushed by the pipe; the client sees EOF and can
+  // restart the agent if needed.
+  exit(0)
+})
+
+const onInputEnd = () => {
+  inputEnded = true
+  if (connected) socket.end()
+}
+process.stdin.on('end', onInputEnd)
+process.stdin.on('close', onInputEnd)

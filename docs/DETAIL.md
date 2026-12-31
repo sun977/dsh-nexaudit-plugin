@@ -2,11 +2,11 @@
 
 > 作者：Sun977
 
-把 1024 平台（美团内部 Agent 平台）的 OpenAPI v3 **SSE 流式接口**接入 DeepSeek Harness：DSH 里的模型可以像调用普通工具一样，调用一个已经发布在 1024 上的远程 Agent。
+把 1024 平台（美团内部 Agent 平台）的 OpenAPI v3 **SSE 流式接口**接入 DeepSeek Harness：DSH 里的模型可以像调用普通工具一样调用远程 Agent，用户也可以在右侧栏「灵猫对话」里直接与云端灵猫多轮对话；NTR/ACP 模式同时保留。用户 MIS 统一取自 `dsh-sso-mt`，不提供手填。
 
 ## 它做什么
 
-- 注册工具 `ask_nexaudit_agent`，入参：`message`（必填）、`conversationId`、`newConversation`、`systemPrompt`、`model`、`includeReasoning`；另注册 `get_nexaudit_conversation`，用于查看当前 DSH 对话绑定的 1024 会话 ID 与 DSH 会话 ID（不发起网络请求）。
+- 注册工具 `ask_nexaudit_agent`，入参：`message`（必填）、`conversationId`、`newConversation`、`systemPrompt`、`model`、`includeReasoning`；另注册 `get_nexaudit_conversation`，用于查看当前 DSH 对话绑定的 1024 会话 ID 与 DSH 会话 ID（读取 `dsh-sso-mt` 身份，不调用 1024）。
 - 向 `POST <baseUrl>/openapi-v3/react/chat/stream` 发起请求，请求头带 `X-API-Key`、`Accept: text/event-stream`。
 - 在插件内部把 SSE 流消费完，逐帧解析 `meta / thinking / reasoning / tool / delta / audit / done / error`，把增量 `delta` 拼成完整答案，最终一次性返回给模型。
 - 返回结果里带 `conversationId`、`messageId`、`model`、`traceId`、token 统计、`toolCalls` 摘要与耗时，渲染文本末尾有一行 `[NexAudit] conversationId=... | model=... | tokens=...`，方便下一轮带上 `conversationId` 继续对话。
@@ -18,36 +18,45 @@
 | 字段 | 说明 |
 | --- | --- |
 | `apiKey` | 1024 管理台 → 目标 Agent → 渠道接入 / OpenApi 生成，`rmk_` 开头。只写不回显：页面只知道「已配置 / 未配置」，留空保存不会清除已保存的密钥 |
-| `mis` | 你的员工 MIS（用于沙箱隔离），必填 |
 | `baseUrl` | 1024 地址，默认 `https://1024.sankuai.com`；离线环境用 `https://1024.inf.test.sankuai.com` |
 | `channelKey` | `openapi`（默认，独立渠道）/ `dx` / 留空（不传，用服务端默认） |
 | `timeoutMs` | 整次调用的超时时间，默认 `300000`（5 分钟）；每次调用按最新配置动态生效 |
 | `conversationId` | 可选的默认会话 ID；留空时直接使用当前 DSH 会话 ID（`exec.agent.id`）作为 1024 会话 ID，填了则优先于 DSH 会话 ID；传 `newConversation: true` 则基于 DSH 会话 ID 派生新 ID 重新开启 |
+| `useSsoAuthCredential` | 默认 `false`。开启后每轮由 Host 用 `dsh-sso-mt` 换取受众为 1024 的员工 AT 放进 `authCredential`，仅对 BootTicket / Token Exchange 沙箱模板生效、用于减少 CIBA；取票失败会省略票据、提示一次并退回 CIBA，不循环重试。工具/ACP/右侧栏共用 |
 
 保存后**立即生效**（下一次工具调用就用新值），不需要重启 DSH；DSH 把改动写回 profile 的补丁层（即用户层），不会改动插件包目录。
 
-`includeReasoning` / `includeThinking` 两个开关在设置页以复选框呈现，保存后同样立即生效；也可以在 profile 的 `cordis.patch.yml` 的 `id: NexAudit-CatPawStudio` 条目里配置。
+`includeReasoning` / `includeThinking` / `useSsoAuthCredential` 在设置页以复选框呈现，保存后同样立即生效；也可以在 profile 的 `cordis.patch.yml` 的 `id: NexAudit-CatPawStudio` 条目里配置。
 
-`apiKey` / `mis` 为空时插件仍会加载（方便先装好再填凭证），但每次调用都会直接报错并提示去【设置】→【灵猫】填写；`baseUrl` 非法、`channelKey` 取值非法、`timeoutMs <= 0` 等结构性错误会在加载时抛 `ConfigError`。
+`apiKey` 为空时插件仍会加载（方便先装好再填凭证），但每次调用都会直接报错并提示去【设置】→【灵猫】填写；未安装/未登录 `dsh-sso-mt` 时调用会失败并提示去设置美团 SSO。旧 profile 中的 `mis` 会被忽略并告警。`baseUrl` 非法、`channelKey` 取值非法、`timeoutMs <= 0` 等结构性错误会在加载时抛 `ConfigError`。
 
 ## 行为细节
 
-- 请求固定 `outputType: 'INCREMENTAL'`：该模式下每个 `delta` 帧是增量片段，插件做字符串拼接；`REALTIME` 每帧是累积全文，不能拼接，所以不使用。
+- 工具与 ACP 请求使用 `outputType: 'INCREMENTAL'`（每个 `delta` 是增量片段，做拼接）；右侧栏对话页使用 `REALTIME`（每轮累积全文，按轮覆盖显示，新一轮重置）。所有入口都固定 `persistSessionPointer: false`，不共享 1024 活跃会话指针。
 - 帧解析是跨网络分片的：缓冲文本、按空行切事件，`TextDecoder({ stream: true })` 保护被切开的 UTF-8 字节，支持 CRLF/LF、`data:` 有无空格、注释心跳行、多行 `data`。
 - 未知帧类型、`audit` 帧、`[DONE]` 都会被忽略；流没有 `done` 或 `[DONE]` 直接结束也能正常返回已收到的内容。
 - 非 2xx 响应会读取响应体，按 `{ code, message }` 信封提取原因（实测无效 Key：`HTTP 401：无效或已禁用的 API Key`）；非 JSON 响应退化为状态码 + 响应体片段。
 - 流中出现 `error` 帧会抛错，不会把空答案静默交给模型。
-- 会话 ID 合一：默认把 DSH 会话 ID（`exec.agent.id`）直接当作 1024 `conversationId` 发给 1024，两边共用一个 ID，减少用户认知成本；如果 1024 返回了不同的 ID（或显式传了 `conversationId` / 配置了默认值），插件按 `exec.agent.id` 记住该 ID 并在后续调用中沿用。只有显式传 `newConversation: true` 才忘掉记忆，并基于 DSH 会话 ID 派生新 ID（`<dsh-session-id>-<8位随机hex>`）重新开启新会话。不同 DSH 对话互不影响；记忆保存在插件进程内存里，DSH 重启后重新开始。用户随时可以问“当前 1024 会话 ID 是多少”，模型调用 `get_nexaudit_conversation` 即可在对话里展示当前会话 ID。
+- 会话 ID：默认把 DSH 会话 ID（`exec.agent.id`）作为 1024 `conversationId`；如果 1024 返回不同 ID（或显式传了 `conversationId` / 配置默认值），按 `(baseUrl, channelKey, API Key 指纹, 当前 SSO MIS)` 的记忆沿用。切换 SSO 账号或 Key/Agent 后不会续接旧会话，并使用新的派生 ID。只有显式传 `newConversation: true` 才忘掉记忆并派生新 ID（`<dsh-session-id>-<8位随机hex>`）。记忆保存在插件进程内存里，DSH 重启后重新开始。
 - 取消语义：外部 `exec.signal` 中止时原样抛出 `AbortError`（让 harness 记为中止而非失败）；自身超时抛出带毫秒数的超时错误。
+
+## 右侧栏原生对话
+
+- 右侧栏开始页提供「灵猫对话」入口，tab 内为原生 React 对话页（不使用官方 Web 组件 / iframe）。
+- 支持多会话（打开不加载历史；点击「加载历史对话」按近 30 天、每批 20 条加载，不自动选中第一条；还有更多时顶部与列表底部提供「加载更多」，每次再取 20 条；本地重命名、仅本地移除、不展示子 Agent 会话）、文本与多图、流式输出、思考块、工具卡片、停止（abort + 1024 terminate）、多会话并行与后台回合。
+- 侧边栏新会话使用自定义 `conversationId`：`lc-dsh-<uuid>`；Host 在创建会话时生成并在首轮请求中传给 1024，顶部会话 ID、续接与历史加载都使用该 ID。旧会话保留原 ID。
+- 历史来自 1024 `conversation/list` / `conversation/messages` / `conversation/tool-calls`；本地只保存选中会话、草稿、标题缓存与隐藏列表，不保存消息正文；思考历史不恢复。
+- Host 注册同源鉴权 actions 路由 `/api/nexaudit/chat`（`connection.fetch`，GET/POST：send/cancel/list/messages/upload）和长连接 SSE 路由 `/api/nexaudit/events`（exact `webServer` 资源路由，带鉴权）；API Key、员工 AT 不出 Host。Host 侧 `NexAuditChatService` 管理运行中回合与帧缓冲。
+- `includeReasoning` 控制三个入口是否向 1024 请求 reasoning；侧边对话是否展示 thinking/reasoning 思考块由 `includeThinking` 控制（两者都开启才会显示 reasoning；thinking 帧也按 `includeThinking` 展示）。
 
 ## NTR 直连模式（ACP）
 
 插件自带一个 ACP 桥接入口 `acp.js`，可以被 dsh-ntr 作为本地 ACP Agent 拉起：DSH 的 NTR 模式里直接和 1024 Agent 对话，流式回复、思考过程和工具卡直接显示在主聊天区，不再经过 DSH 自己的 agent 预设转发。
 
-- 分工：dsh-ntr 负责 ACP 客户端与子进程生命周期（拉起、握手测试、空闲释放、取消）；插件 `acp.js` 负责 ACP 协议翻译，并复用工具模式的同一份 SSE 客户端与配置。
-- 配置复用：无需额外填写凭证。桥接进程每轮对话开始前重新读取 profile 补丁里【设置】→【灵猫】的配置，保存后下一句话立即生效。
+- 分工：dsh-ntr 负责 ACP 客户端与子进程生命周期（拉起、握手测试、空闲释放、取消）；插件 `acp.js` 只是 stdio ↔ Host 本地 socket 的薄代理；ACP 协议服务端（`createAcpServer`）在 Host 内，每连接一个实例。**不需要修改 dsh-ntr**。
+- 配置复用：Host 每轮从实时配置与 `dsh-sso-mt` 解析身份，保存设置后下一句话立即生效；`acp.js` 不读取 profile/JSON/env 配置，也不接触 SSO。Host 通过 `NEXAUDIT_ACP_SOCKET` 告诉子进程本实例 socket 路径。
 - 会话 ID：与工具模式不同，ACP 会话不使用 DSH 会话 ID；首轮用本地 `lc-acp-<uuid>` 作为 1024 `conversationId`，之后以 1024 返回的 ID 为准。
-- 配置优先级（高 → 低）：`A1024_*` 环境变量 > `NEXAUDIT_SETTINGS` 指定的 JSON 文件 > profile 补丁的 `id: NexAudit-CatPawStudio` 行 > 旧版 `~/.1024/settings.json`。
+- 旧的 `A1024_*` / `NEXAUDIT_SETTINGS` / `NEXAUDIT_PROFILE_PATCH` / `~/.1024/settings.json` 读取已移除；`acp.js` 未设置 socket 或 Host 未启用时明确报错。
 
 在 DSH 里的接入方式（一次性）：
 
@@ -56,7 +65,11 @@
 3. 高级 → 空闲释放覆盖（毫秒）填 `0`；权限档不要用 Auto。
 4. 点「测试」应显示 `NexAudit (灵猫)` 与握手耗时；新建会话选 NTR 模式，在输入框行尾选择 `灵猫` 即可对话。
 
-限制：不支持 `session/load`，上下文保存在 bridge 进程内存里，进程退出后需要新建会话；思考/推理过程默认不显示，可在【灵猫】设置页打开 `includeThinking` / `includeReasoning`。
+限制：不支持 `session/load`，ACP 会话表在 Host 中与该 socket 连接同生命周期，`acp.js` 退出后需要新建会话；思考/推理过程默认不显示，可在【灵猫】设置页打开 `includeThinking` / `includeReasoning`。
+
+## 本地灵猫 preset
+
+独立 bundle `@local/dsh-nexaudit-preset` 只声明 `preset-nexaudit-local`（id `nexaudit-local`、显示名「灵猫（本地）」）；工具集对齐 DSH 自带 standard preset，并增加本地/云端分工提示词：本地灵猫用本机工具操作本机，需要时调用 `ask_nexaudit_agent` 向云端灵猫单向请教。它不插入基础插件 row，可与内审套件 bundle 并存；同一 preset row 只能由一个 bundle 声明。
 
 ## 前提
 

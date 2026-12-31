@@ -10,29 +10,36 @@ function configFor(baseUrl, overrides = {}) {
   return resolveConfig({
     baseUrl,
     apiKey: 'rmk_test_key',
-    mis: 'sunhaobo05',
     timeoutMs: 5000,
     ...overrides,
   })
 }
 
+/** @param {any} config @param {any} input @param {AbortSignal} [signal] */
+function ask(config, input, signal) {
+  return chatStream(config, { mis: 'sunhaobo05', ...input }, signal)
+}
+
 test('buildPayload uses INCREMENTAL deltas and omits unset optional fields', () => {
   const config = configFor('https://1024.sankuai.com')
-  const payload = buildPayload(config, { message: 'hi' })
+  const payload = buildPayload(config, { message: 'hi', mis: 'sunhaobo05' })
   assert.deepEqual(payload, {
     contentList: [{ type: 'TEXT', content: 'hi' }],
     mis: 'sunhaobo05',
+    persistSessionPointer: false,
     outputType: 'INCREMENTAL',
     channelKey: 'openapi',
   })
 
   const bare = buildPayload(configFor('https://1024.sankuai.com', { channelKey: '' }), {
     message: 'hi',
+    mis: 'sunhaobo05',
     conversationId: 'conv-1',
     systemPrompt: 'be terse',
     model: 'deepseek-chat',
     includeReasoning: true,
   })
+  assert.equal(bare.persistSessionPointer, false)
   assert.equal(bare.channelKey, undefined)
   assert.equal(bare.conversationId, 'conv-1')
   assert.equal(bare.systemPrompt, 'be terse')
@@ -74,7 +81,7 @@ test('chatStream posts to the SSE endpoint with the expected headers and folds a
   t.after(() => server.close())
 
   const config = configFor(server.baseUrl, { includeThinking: true })
-  const result = await chatStream(config, { message: '查一下我的订单' }, undefined)
+  const result = await ask(config, { message: '查一下我的订单' }, undefined)
 
   assert.equal(seen.method, 'POST')
   assert.equal(seen.url, '/openapi-v3/react/chat/stream')
@@ -124,7 +131,7 @@ test('chatStream survives a multi-byte character split across network chunks', a
   })
   t.after(() => server.close())
 
-  const result = await chatStream(configFor(server.baseUrl), { message: 'hi' }, undefined)
+  const result = await ask(configFor(server.baseUrl), { message: 'hi' }, undefined)
   assert.equal(result.content, '中文 emoji 🚀 混排结束')
   assert.equal(result.conversationId, 'c1')
   assert.equal(result.model, 'm')
@@ -141,7 +148,7 @@ test('thinking/reasoning text is dropped unless collection is enabled', async (t
   })
   t.after(() => server.close())
 
-  const result = await chatStream(configFor(server.baseUrl), { message: 'hi' }, undefined)
+  const result = await ask(configFor(server.baseUrl), { message: 'hi' }, undefined)
   assert.equal(result.content, 'answer')
   assert.equal(result.thinking, '')
 })
@@ -157,10 +164,10 @@ test('chatStream forwards a conversationId from config when the call omits it', 
   t.after(() => server.close())
 
   const config = configFor(server.baseUrl, { conversationId: 'conv-config' })
-  const result = await chatStream(config, { message: 'hi' }, undefined)
+  const result = await ask(config, { message: 'hi' }, undefined)
   assert.equal(payload.conversationId, 'conv-config')
 
-  await chatStream(config, { message: 'hi', conversationId: 'conv-arg' }, undefined)
+  await ask(config, { message: 'hi', conversationId: 'conv-arg' }, undefined)
   assert.equal(payload.conversationId, 'conv-arg')
   assert.equal(result.conversationId, 'conv-config')
 })
@@ -173,7 +180,7 @@ test('chatStream turns a 401 error envelope into an actionable GatewayError', as
   t.after(() => server.close())
 
   await assert.rejects(
-    chatStream(configFor(server.baseUrl), { message: 'hi' }, undefined),
+    ask(configFor(server.baseUrl), { message: 'hi' }, undefined),
     (error) => {
       assert.ok(error instanceof GatewayError)
       assert.equal(error.status, 401)
@@ -193,7 +200,7 @@ test('chatStream reports a non-JSON error body by its status and snippet', async
   t.after(() => server.close())
 
   await assert.rejects(
-    chatStream(configFor(server.baseUrl), { message: 'hi' }, undefined),
+    ask(configFor(server.baseUrl), { message: 'hi' }, undefined),
     (error) => {
       assert.ok(error instanceof GatewayError)
       assert.equal(error.status, 502)
@@ -214,7 +221,7 @@ test('chatStream throws when the stream carries an error frame', async (t) => {
   t.after(() => server.close())
 
   await assert.rejects(
-    chatStream(configFor(server.baseUrl), { message: 'hi' }, undefined),
+    ask(configFor(server.baseUrl), { message: 'hi' }, undefined),
     (error) => {
       assert.ok(error instanceof GatewayError)
       assert.equal(error.code, 'E_QUOTA')
@@ -233,7 +240,7 @@ test('chatStream fails with a timeout message when the stream stalls', async (t)
   t.after(() => server.close())
 
   await assert.rejects(
-    chatStream(configFor(server.baseUrl, { timeoutMs: 80 }), { message: 'hi' }, undefined),
+    ask(configFor(server.baseUrl, { timeoutMs: 80 }), { message: 'hi' }, undefined),
     (error) => {
       assert.ok(error instanceof GatewayError)
       assert.match(error.message, /请求超时/)
@@ -252,7 +259,7 @@ test('chatStream preserves AbortError when the caller aborts', async (t) => {
   t.after(() => server.close())
 
   const controller = new AbortController()
-  const pending = chatStream(configFor(server.baseUrl), { message: 'hi' }, controller.signal)
+  const pending = ask(configFor(server.baseUrl), { message: 'hi' }, controller.signal)
   setTimeout(() => controller.abort(), 60)
 
   await assert.rejects(pending, (error) => {
@@ -266,7 +273,7 @@ test('chatStream wraps a connection refusal into a GatewayError', async () => {
   // Port 1 on loopback: nothing listens there, so connect fails immediately.
   const config = configFor('http://127.0.0.1:1', { timeoutMs: 2000 })
   await assert.rejects(
-    chatStream(config, { message: 'hi' }, undefined),
+    ask(config, { message: 'hi' }, undefined),
     (error) => {
       assert.ok(error instanceof GatewayError)
       assert.match(error.message, /请求失败/)
@@ -283,7 +290,7 @@ test('chatStream tolerates a stream that ends without done or [DONE]', async (t)
   })
   t.after(() => server.close())
 
-  const result = await chatStream(configFor(server.baseUrl), { message: 'hi' }, undefined)
+  const result = await ask(configFor(server.baseUrl), { message: 'hi' }, undefined)
   assert.equal(result.content, 'partial answer')
   assert.deepEqual(result.tokens, {
     promptTokens: 0,

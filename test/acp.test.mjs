@@ -1,54 +1,62 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { sseFrame, sleep, startServer } from './helpers.mjs'
+import { createAcpHost } from '../src/acp-host.js'
+import { assertReady, resolveConfig } from '../src/config.js'
+import { resolveRequestIdentity } from '../src/identity.js'
+import { createFakeMtSso, sseFrame, sleep, startServer } from './helpers.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const ACP_ENTRY = join(here, '..', 'acp.js')
 
-/** @param {Record<string, unknown>} config */
-function patchRow(config) {
-  const lines = ['- id: NexAudit-CatPawStudio', '  name: "@local/NexAudit-CatPawStudio"', '  config:']
-  for (const [key, value] of Object.entries(config)) {
-    const encoded = typeof value === 'string' ? JSON.stringify(value) : String(value)
-    lines.push(`    ${key}: ${encoded}`)
-  }
-  return `${lines.join('\n')}\n`
-}
-
 /**
- * Spawn acp.js with an isolated config environment and a minimal NDJSON client.
+ * Start a Host ACP socket (with fake mtSso + mock 1024) and spawn the real
+ * acp.js proxy against it. No profile patch/env config is involved anymore.
+ *
  * @param {object} options
- * @param {Record<string, unknown>} [options.settings]
- * @param {string} [options.patch]
+ * @param {Record<string, unknown>} [options.config]
+ * @param {any} [options.mtSso]
  * @param {Record<string, string>} [options.env]
- * @param {(context: { client: any, updates: any[], stderr: string[], dir: string }) => Promise<any>} options.run
+ * @param {(context: any) => Promise<any>} options.run
  */
-async function withAcp({ settings, patch, env: extraEnv = {}, run }) {
+async function withAcp({ config: overrides = {}, mtSso = createFakeMtSso(), env: extraEnv = {}, run }) {
   const dir = await mkdtemp(join(tmpdir(), 'nexaudit-acp-test-'))
+  const socketPath = join(dir, 'acp.sock')
+  let currentConfig = resolveConfig({
+    apiKey: 'rmk_test_key',
+    timeoutMs: 5000,
+    ...overrides,
+  })
+  /** @type {string[]} */
+  const hostLogs = []
+  const host = createAcpHost({
+    socketPath,
+    logger: { info: (m) => hostLogs.push(m), warn: (m) => hostLogs.push(m) },
+    loadConfig: async () => {
+      assertReady(currentConfig)
+      const identity = await resolveRequestIdentity(mtSso, currentConfig)
+      return {
+        config: currentConfig,
+        mis: identity.mis,
+        ...(identity.authCredential !== undefined ? { authCredential: identity.authCredential } : {}),
+        systemPrompt: '',
+      }
+    },
+  })
+  await host.start()
+
   /** @type {Record<string, string | undefined>} */
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
     if (key.startsWith('A1024_') || key.startsWith('NEXAUDIT_')) delete env[key]
   }
-  env.NEXAUDIT_PROFILE_PATCH = join(dir, 'no-patch.yml')
-  env.A1024_SETTINGS = join(dir, 'no-legacy-settings.json')
-  if (patch !== undefined) {
-    const patchPath = join(dir, 'cordis.patch.yml')
-    await writeFile(patchPath, patch)
-    env.NEXAUDIT_PROFILE_PATCH = patchPath
-  }
-  if (settings !== undefined) {
-    const settingsPath = join(dir, 'settings.json')
-    await writeFile(settingsPath, JSON.stringify(settings))
-    env.NEXAUDIT_SETTINGS = settingsPath
-  }
+  env.NEXAUDIT_ACP_SOCKET = socketPath
   Object.assign(env, extraEnv)
 
   const child = spawn(process.execPath, [ACP_ENTRY], { stdio: ['pipe', 'pipe', 'pipe'], env })
@@ -85,7 +93,7 @@ async function withAcp({ settings, patch, env: extraEnv = {}, run }) {
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(id)
-          reject(new Error(`timeout waiting for ${method}; stderr=${stderr.join('')}`))
+          reject(new Error(`timeout waiting for ${method}; stderr=${stderr.join('')}; host=${hostLogs.join('')}`))
         }, 5000)
         pending.set(id, (message) => {
           clearTimeout(timer)
@@ -100,7 +108,23 @@ async function withAcp({ settings, patch, env: extraEnv = {}, run }) {
   }
 
   try {
-    return await run({ client, updates, stderr, dir })
+    return await run({
+      client,
+      updates,
+      stderr,
+      host,
+      hostLogs,
+      dir,
+      mtSso,
+      setConfig(next) {
+        currentConfig = resolveConfig({
+          apiKey: 'rmk_test_key',
+          timeoutMs: 5000,
+          ...overrides,
+          ...next,
+        })
+      },
+    })
   } finally {
     lines.close()
     child.kill()
@@ -108,12 +132,14 @@ async function withAcp({ settings, patch, env: extraEnv = {}, run }) {
       if (child.exitCode !== null || child.signalCode !== null) resolve()
       else child.once('exit', resolve)
     })
+    await host.stop()
     await rm(dir, { recursive: true, force: true })
   }
 }
 
 test('ACP handshake works without any config and session/new allocates an id', async () => {
   await withAcp({
+    config: { apiKey: '' },
     run: async ({ client }) => {
       const init = await client.request('initialize', { protocolVersion: 1, clientCapabilities: {} })
       assert.equal(init.error, undefined)
@@ -188,10 +214,9 @@ test('ACP streams text, thinking and tool cards, then continues the same convers
   t.after(() => server.close())
 
   await withAcp({
-    settings: {
+    config: {
       baseUrl: server.baseUrl,
       apiKey: 'rmk_test_key',
-      mis: 'sunhaobo05',
       timeoutMs: 5000,
       includeThinking: true,
       includeReasoning: true,
@@ -217,6 +242,7 @@ test('ACP streams text, thinking and tool cards, then continues the same convers
       assert.equal(bodies[0].mis, 'sunhaobo05')
       assert.equal(bodies[0].outputType, 'INCREMENTAL')
       assert.equal(bodies[0].channelKey, 'openapi')
+      assert.equal(bodies[0].persistSessionPointer, false)
       assert.equal(bodies[0].includeReasoning, true)
       assert.equal(bodies[0].conversationId, sessionId)
 
@@ -274,10 +300,9 @@ test('session/cancel aborts the in-flight SSE request and reports cancelled', as
   })
 
   await withAcp({
-    settings: {
+    config: {
       baseUrl: server.baseUrl,
       apiKey: 'rmk_test_key',
-      mis: 'sunhaobo05',
       timeoutMs: 5000,
     },
     run: async ({ client, updates }) => {
@@ -324,10 +349,9 @@ test('HTTP errors and error frames surface as chat warnings and keep the process
   t.after(() => server.close())
 
   await withAcp({
-    settings: {
+    config: {
       baseUrl: server.baseUrl,
       apiKey: 'rmk_test_key',
-      mis: 'sunhaobo05',
       timeoutMs: 5000,
     },
     run: async ({ client, updates }) => {
@@ -364,8 +388,9 @@ test('HTTP errors and error frames surface as chat warnings and keep the process
   })
 })
 
-test('missing config shows the settings-page hint in the conversation without killing the bridge', async () => {
+test('missing config or signed-out SSO shows a warning without killing the bridge', async () => {
   await withAcp({
+    config: { apiKey: '' },
     run: async ({ client, updates }) => {
       const created = await client.request('session/new', { cwd: process.cwd(), mcpServers: [] })
       const result = await client.request('session/prompt', {
@@ -376,15 +401,29 @@ test('missing config shows the settings-page hint in the conversation without ki
       assert.equal(updates.length, 1)
       assert.match(updates[0].content.text, /⚠️/)
       assert.match(updates[0].content.text, /配置未完成/)
-      assert.match(updates[0].content.text, /灵猫/)
+      assert.match(updates[0].content.text, /美团 SSO/)
 
       const init = await client.request('initialize', { protocolVersion: 1, clientCapabilities: {} })
       assert.equal(init.result.protocolVersion, 1)
     },
   })
+
+  const signedOut = createFakeMtSso({ connected: false })
+  await withAcp({
+    mtSso: signedOut,
+    run: async ({ client, updates }) => {
+      const created = await client.request('session/new', { cwd: process.cwd(), mcpServers: [] })
+      await client.request('session/prompt', {
+        sessionId: created.result.sessionId,
+        prompt: [{ type: 'text', text: 'hi' }],
+      })
+      assert.match(updates.at(-1).content.text, /⚠️/)
+      assert.match(updates.at(-1).content.text, /未登录美团 SSO/)
+    },
+  })
 })
 
-test('ACP seeds the 1024 conversationId with its s_ session id when 1024 reports none', async (t) => {
+test('ACP seeds the 1024 conversationId with its session id when 1024 reports none', async (t) => {
   /** @type {any[]} */
   const bodies = []
   const server = await startServer((req, res, body) => {
@@ -397,12 +436,7 @@ test('ACP seeds the 1024 conversationId with its s_ session id when 1024 reports
   t.after(() => server.close())
 
   await withAcp({
-    settings: {
-      baseUrl: server.baseUrl,
-      apiKey: 'rmk_test_key',
-      mis: 'sunhaobo05',
-      timeoutMs: 5000,
-    },
+    config: { baseUrl: server.baseUrl, timeoutMs: 5000 },
     run: async ({ client }) => {
       const created = await client.request('session/new', { cwd: process.cwd(), mcpServers: [] })
       const sessionId = created.result.sessionId
@@ -421,11 +455,14 @@ test('ACP seeds the 1024 conversationId with its s_ session id when 1024 reports
   })
 })
 
-test('the bridge re-reads the profile patch each turn, so settings-page saves apply without a restart', async (t) => {
+test('Host re-reads the live config each turn, so settings-page saves apply without reconnecting', async (t) => {
   /** @type {string[]} */
   const keys = []
-  const server = await startServer((req, res) => {
+  /** @type {any[]} */
+  const bodies = []
+  const server = await startServer((req, res, body) => {
     keys.push(String(req.headers['x-api-key']))
+    bodies.push(JSON.parse(body))
     res.writeHead(200, { 'Content-Type': 'text/event-stream;charset=UTF-8' })
     res.write(sseFrame({ type: 'meta', conversationId: 'conv-r' }))
     res.write(sseFrame({ type: 'delta', content: 'pong' }))
@@ -435,14 +472,8 @@ test('the bridge re-reads the profile patch each turn, so settings-page saves ap
   t.after(() => server.close())
 
   await withAcp({
-    patch: patchRow({
-      baseUrl: server.baseUrl,
-      apiKey: 'rmk_first',
-      mis: 'sunhaobo05',
-      timeoutMs: 5000,
-    }),
-    run: async ({ client, dir, updates }) => {
-      const patchPath = join(dir, 'cordis.patch.yml')
+    config: { baseUrl: server.baseUrl, apiKey: 'rmk_first', timeoutMs: 5000 },
+    run: async ({ client, setConfig, updates }) => {
       const created = await client.request('session/new', { cwd: process.cwd(), mcpServers: [] })
       const sessionId = created.result.sessionId
 
@@ -453,13 +484,7 @@ test('the bridge re-reads the profile patch each turn, so settings-page saves ap
       assert.equal(first.result.stopReason, 'end_turn')
       assert.equal(keys[0], 'rmk_first')
 
-      await writeFile(patchPath, patchRow({
-        baseUrl: server.baseUrl,
-        apiKey: 'rmk_second',
-        mis: 'sunhaobo05',
-        timeoutMs: 5000,
-        includeThinking: true,
-      }))
+      setConfig({ apiKey: 'rmk_second', baseUrl: server.baseUrl, timeoutMs: 5000, includeThinking: true })
       updates.length = 0
       const second = await client.request('session/prompt', {
         sessionId,
@@ -470,4 +495,56 @@ test('the bridge re-reads the profile patch each turn, so settings-page saves ap
       assert.equal(updates.at(-1).content.text, 'pong')
     },
   })
+})
+
+test('useSsoAuthCredential passes the 1024-audience employee token and falls back on exchange failure', async (t) => {
+  /** @type {any[]} */
+  const bodies = []
+  const server = await startServer((req, res, body) => {
+    bodies.push(JSON.parse(body))
+    res.writeHead(200, { 'Content-Type': 'text/event-stream;charset=UTF-8' })
+    res.write(sseFrame({ type: 'meta', conversationId: 'conv-a' }))
+    res.write(sseFrame({ type: 'delta', content: 'ok' }))
+    res.write(sseFrame({ type: 'done', conversationId: 'conv-a' }))
+    res.end()
+  })
+  t.after(() => server.close())
+
+  const mtSso = createFakeMtSso()
+  await withAcp({
+    mtSso,
+    config: { baseUrl: server.baseUrl, useSsoAuthCredential: true, timeoutMs: 5000 },
+    run: async ({ client }) => {
+      const created = await client.request('session/new', { cwd: process.cwd(), mcpServers: [] })
+      await client.request('session/prompt', { sessionId: created.result.sessionId, prompt: [{ type: 'text', text: 'hi' }] })
+      assert.equal(bodies[0].authCredential.accessToken, 'at_test_1024')
+      assert.deepEqual(mtSso.state.tokenCalls, ['a3843acba7'])
+      assert.equal(bodies[0].mis, 'sunhaobo05')
+    },
+  })
+
+  const failing = createFakeMtSso({ tokenError: new Error('permission-denied') })
+  await withAcp({
+    mtSso: failing,
+    config: { baseUrl: server.baseUrl, useSsoAuthCredential: true, timeoutMs: 5000 },
+    run: async ({ client }) => {
+      const created = await client.request('session/new', { cwd: process.cwd(), mcpServers: [] })
+      await client.request('session/prompt', { sessionId: created.result.sessionId, prompt: [{ type: 'text', text: 'hi' }] })
+      assert.equal(bodies[1].authCredential, undefined)
+      assert.equal(bodies[1].mis, 'sunhaobo05')
+    },
+  })
+})
+
+test('acp.js fails clearly when NEXAUDIT_ACP_SOCKET is not set', async () => {
+  const env = { ...process.env }
+  for (const key of Object.keys(env)) if (key.startsWith('NEXAUDIT_')) delete env[key]
+  const child = spawn(process.execPath, [ACP_ENTRY], { stdio: ['ignore', 'pipe', 'pipe'], env })
+  let stderr = ''
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', (chunk) => { stderr += chunk })
+  const code = await new Promise((resolve) => child.once('exit', resolve))
+  assert.notEqual(code, 0)
+  assert.match(stderr, /NEXAUDIT_ACP_SOCKET/)
+  assert.match(stderr, /NexAudit/)
 })

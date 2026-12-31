@@ -8,7 +8,7 @@ import z from '@deepseek-ai/schemastery'
 import { Config, apply } from '../index.js'
 import { ConfigError, assertReady, resolveConfig, unwrapConfig } from '../src/config.js'
 import { createTools } from '../src/tools.js'
-import { sseFrame, startServer } from './helpers.mjs'
+import { createFakeMtSso, sseFrame, startServer } from './helpers.mjs'
 
 const PACKAGE_META = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const PACKAGE_NAME = PACKAGE_META.name
@@ -18,7 +18,7 @@ const PACKAGE_NAME = PACKAGE_META.name
 test('Config declares every field volatile and keeps apiKey a Host-only secret', () => {
   assert.equal(Config.type, 'object')
   assert.deepEqual(Object.keys(Config.dict).sort(), [
-    'apiKey', 'baseUrl', 'channelKey', 'conversationId', 'includeReasoning', 'includeThinking', 'mis', 'timeoutMs',
+    'apiKey', 'baseUrl', 'channelKey', 'conversationId', 'includeReasoning', 'includeThinking', 'timeoutMs', 'useSsoAuthCredential',
   ])
   for (const [key, field] of Object.entries(Config.dict)) {
     assert.equal(field.meta.volatile, true, `${key} must be volatile so 【设置】 can edit it live`)
@@ -26,7 +26,7 @@ test('Config declares every field volatile and keeps apiKey a Host-only secret',
   // apiKey: secret role, no default — a default '' would be redacted as "set".
   assert.equal(Config.dict.apiKey.meta.role, 'secret')
   assert.equal(Config.dict.apiKey.meta.default, undefined)
-  assert.equal(Config.dict.mis.meta.role, undefined)
+  assert.equal(Config.dict.useSsoAuthCredential.meta.role, undefined)
 
   // Value constraints live on the schema, so a bad value is rejected before it
   // can be persisted into the profile patch and fail the next plugin load.
@@ -42,11 +42,11 @@ test('Config declares every field volatile and keeps apiKey a Host-only secret',
   assert.equal(resolved.baseUrl.get(), 'https://1024.sankuai.com')
   assert.equal(resolved.channelKey.get(), 'openapi')
   assert.equal(resolved.timeoutMs.get(), 300000)
-  assert.equal(resolved.mis.get(), '')
+  assert.equal(resolved.useSsoAuthCredential.get(), false)
 
-  const [filled] = z.resolve({ apiKey: 'rmk_k', mis: 'sunhaobo05' }, Config)
+  const [filled] = z.resolve({ apiKey: 'rmk_k', useSsoAuthCredential: true }, Config)
   assert.equal(filled.apiKey.get(), 'rmk_k')
-  assert.deepEqual(Config.simplify({ apiKey: 'rmk_k', mis: 'sunhaobo05' }), { apiKey: 'rmk_k', mis: 'sunhaobo05' })
+  assert.deepEqual(Config.simplify({ apiKey: 'rmk_k', useSsoAuthCredential: true }), { apiKey: 'rmk_k', useSsoAuthCredential: true })
 
   // DSH's settings service rebuilds the form schema from toJSON(); it must survive the round trip.
   const rebuilt = new z(Config.toJSON())
@@ -59,7 +59,6 @@ test('unwrapConfig reads volatile references and resolveConfig reports the setti
   const refs = {
     baseUrl: { get: () => 'https://1024.sankuai.com' },
     apiKey: { get: () => apiKey },
-    mis: { get: () => 'sunhaobo05' },
     timeoutMs: { get: () => 9000 },
   }
   assert.equal(unwrapConfig(refs).apiKey, undefined)
@@ -68,7 +67,7 @@ test('unwrapConfig reads volatile references and resolveConfig reports the setti
   assert.equal(resolveConfig(refs).timeoutMs, 9000)
 
   // plain objects keep working (unit tests, manual calls)
-  assert.equal(resolveConfig({ apiKey: 'rmk_plain', mis: 'm' }).apiKey, 'rmk_plain')
+  assert.equal(resolveConfig({ apiKey: 'rmk_plain' }).apiKey, 'rmk_plain')
 
   assert.throws(() => assertReady(resolveConfig({})), /设置/)
   assert.throws(() => assertReady(resolveConfig({})), /灵猫/)
@@ -90,7 +89,7 @@ test('a tool keeps reading the live config: saving credentials takes effect with
   t.after(() => server.close())
 
   // Mutable volatile references, the shape cordis hands `apply()`.
-  const live = { baseUrl: server.baseUrl, apiKey: undefined, mis: '', timeoutMs: 5000 }
+  const live = { baseUrl: server.baseUrl, apiKey: undefined, timeoutMs: 5000 }
   const refs = Object.fromEntries(Object.keys(live).map((key) => [key, { get: () => live[key] }]))
 
   /** @type {any[]} */
@@ -98,13 +97,15 @@ test('a tool keeps reading the live config: saving credentials takes effect with
   /** @type {string[]} */
   const warnings = []
   apply({
+    mtSso: createFakeMtSso(),
     tools: { register: (definition) => registered.push(definition) },
     logger: { info() {}, warn: (message) => warnings.push(message) },
   }, refs)
   assert.equal(registered.length, 2)
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /设置/)
-  assert.match(warnings[0], /apiKey\/mis/)
+  assert.match(warnings[0], /apiKey is empty/)
+  assert.match(warnings[0], /美团 SSO/)
   assert.match(warnings[0], new RegExp(`v${PACKAGE_META.version.replace(/\./g, '\\.')} by ${PACKAGE_META.author}`))
 
   const [tool] = registered
@@ -112,19 +113,18 @@ test('a tool keeps reading the live config: saving credentials takes effect with
 
   // The settings page writes into the same references; the next call picks them up.
   live.apiKey = 'rmk_saved_from_settings'
-  live.mis = 'sunhaobo05'
   const value = await tool.execute({ message: 'ping' }, {})
   assert.equal(seenKey, 'rmk_saved_from_settings')
   assert.equal(value.content, 'pong')
 })
 
 test('createTools accepts a config reader as well as a plain config', () => {
-  const [plain] = createTools(resolveConfig({ apiKey: 'rmk_x', mis: 'm', timeoutMs: 4321 }))
+  const [plain] = createTools(resolveConfig({ apiKey: 'rmk_x', timeoutMs: 4321 }), { getMtSso: () => createFakeMtSso() })
   assert.equal(plain.name, 'ask_nexaudit_agent')
   assert.equal(plain.timeoutMs, undefined)
 
-  const read = () => resolveConfig({ apiKey: 'rmk_x', mis: 'm', timeoutMs: 777 })
-  const [reader] = createTools(read)
+  const read = () => resolveConfig({ apiKey: 'rmk_x', timeoutMs: 777 })
+  const [reader] = createTools(read, { getMtSso: () => createFakeMtSso() })
   assert.equal(reader.name, 'ask_nexaudit_agent')
   assert.equal(reader.timeoutMs, undefined)
 })
@@ -311,7 +311,7 @@ function instantiate(registration, primitives) {
   }
   const exports = registration.factory((specifier) => {
     if (specifier === 'react') return fakeReact
-    if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitives
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives' || specifier === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives
     throw new Error(`unexpected require(${JSON.stringify(specifier)})`)
   })
   return { exports }
@@ -328,7 +328,7 @@ function fakeClientContext({ secrets = [{ path: ['apiKey'], set: true }] } = {})
     view: {
       namespaces: [{
         ns: 'NexAudit-CatPawStudio',
-        value: { baseUrl: 'https://1024.sankuai.com', mis: '', channelKey: 'openapi', timeoutMs: 300000, conversationId: '' },
+        value: { baseUrl: 'https://1024.sankuai.com', useSsoAuthCredential: false, channelKey: 'openapi', timeoutMs: 300000, conversationId: '' },
         base: {},
         user: {},
         writable: true,
@@ -343,8 +343,8 @@ function fakeClientContext({ secrets = [{ path: ['apiKey'], set: true }] } = {})
   const scopeListeners = new Set()
   const scopeSnapshot = {
     status: 'ready',
-    value: { baseUrl: 'https://1024.sankuai.com', mis: '', channelKey: 'openapi', timeoutMs: 300000, conversationId: '' },
-    base: { baseUrl: 'https://1024.sankuai.com', mis: '', channelKey: 'openapi', timeoutMs: 300000, conversationId: '' },
+    value: { baseUrl: 'https://1024.sankuai.com', useSsoAuthCredential: false, channelKey: 'openapi', timeoutMs: 300000, conversationId: '' },
+    base: { baseUrl: 'https://1024.sankuai.com', useSsoAuthCredential: false, channelKey: 'openapi', timeoutMs: 300000, conversationId: '' },
     user: {},
     revision: 3,
     writable: true,
@@ -418,7 +418,7 @@ test('client bundle registers under the package name and mounts the settings pag
 
   const { exports } = instantiate(registration, fakePrimitives())
   assert.equal(exports.name, 'NexAudit-CatPawStudio')
-  assert.deepEqual([...exports.inject], ['slots', 'locale', 'configForms'])
+  assert.deepEqual([...exports.inject], ['slots', 'locale', 'configForms', 'sidebarRight', 'sidebarRightTabs'])
   assert.equal(typeof exports.apply, 'function')
 
   const world = fakeClientContext()
@@ -454,7 +454,7 @@ test('client form stages edits, writes apiKey through a path op, and keeps it on
   assert.equal(store.getSnapshot().dirty, false)
 
   // ordinary fields + a new key: one document mutation, then the secret write
-  face.edit('mis', 'sunhaobo05')
+  face.edit('useSsoAuthCredential', 'true')
   face.edit('timeoutMs', '120000')
   face.edit('apiKey', '  rmk_new_key  ')
   assert.equal(store.getSnapshot().dirty, true)
@@ -464,7 +464,7 @@ test('client form stages edits, writes apiKey through a path op, and keeps it on
 
   assert.equal(world.mutations.length, 2)
   assert.deepEqual(world.mutations[0].ops, [
-    { op: 'set', path: ['mis'], value: 'sunhaobo05' },
+    { op: 'set', path: ['useSsoAuthCredential'], value: true },
     { op: 'set', path: ['timeoutMs'], value: 120000 },
   ])
   assert.equal(world.mutations[0].revision, 3)
@@ -506,9 +506,11 @@ test('boolean switches stage text and save real booleans', async () => {
 
   assert.equal(store.getSnapshot().includeReasoning.text, 'false')
   assert.equal(store.getSnapshot().includeThinking.text, 'false')
+  assert.equal(store.getSnapshot().useSsoAuthCredential.text, 'false')
 
   face.edit('includeReasoning', 'true')
   face.edit('includeThinking', 'true')
+  face.edit('useSsoAuthCredential', 'true')
   assert.equal(store.getSnapshot().includeReasoning.overridden, true)
   face.save()
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -516,6 +518,7 @@ test('boolean switches stage text and save real booleans', async () => {
   assert.deepEqual(world.mutations[0].ops, [
     { op: 'set', path: ['includeReasoning'], value: true },
     { op: 'set', path: ['includeThinking'], value: true },
+    { op: 'set', path: ['useSsoAuthCredential'], value: true },
   ])
 })
 
@@ -545,9 +548,8 @@ test('the page renders the form with a secret field, the editable fields, and th
 
   const byType = (type) => nodes.filter((node) => node.type === type)
   assert.equal(byType('SettingsForm').length, 1)
-  assert.equal(byType('SettingsValueField').length, 5)
+  assert.equal(byType('SettingsValueField').length, 4)
   assert.deepEqual(byType('SettingsValueField').map((node) => node.props.id), [
-    'plugin-config-1024-mis',
     'plugin-config-1024-baseUrl',
     'plugin-config-1024-channelKey',
     'plugin-config-1024-timeoutMs',
@@ -560,6 +562,7 @@ test('the page renders the form with a secret field, the editable fields, and th
   assert.deepEqual(toggles.map((node) => node.props.id), [
     'plugin-config-1024-includeReasoning',
     'plugin-config-1024-includeThinking',
+    'plugin-config-1024-useSsoAuthCredential',
   ])
   assert.equal(toggles[0].props.text, 'false')
   assert.match(toggles[0].props.label, /includeReasoning/)
@@ -589,4 +592,29 @@ test('client bundle skips the page cleanly when the Host lacks a primitive', asy
   assert.equal(world.registrations.length, 0)
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /SettingsSecretField/)
+})
+
+test('client registers the native chat tab type, guide entry and tab body when sidebar services exist', async () => {
+  const { registration } = await loadBundle()
+  const { exports } = instantiate(registration, fakePrimitives())
+  const world = fakeClientContext()
+  const tabTypes = []
+  const opened = []
+  world.ctx.sidebarRightTabs = {
+    register(options) { tabTypes.push(options); return () => {} },
+  }
+  world.ctx.sidebarRight = {
+    openTab(kind, options) { opened.push({ kind, options }) },
+  }
+  exports.apply(world.ctx)
+  assert.equal(tabTypes.length, 1)
+  assert.equal(tabTypes[0].id, '@local/NexAudit-CatPawStudio/chat')
+  assert.equal(tabTypes[0].kind, 'nexaudit-chat')
+  const names = world.registrations.map((entry) => entry.options.name)
+  assert.ok(names.includes('sidebar.right.tab.guide.entry'))
+  assert.ok(names.includes('sidebar.right.pane.tab'))
+  const guide = world.registrations.find((entry) => entry.options.name === 'sidebar.right.tab.guide.entry')
+  const face = guide.options.inject()
+  face.openChat({ replaceTab: 'tab-1' })
+  assert.deepEqual(opened, [{ kind: 'nexaudit-chat', options: { replaceTab: 'tab-1' } }])
 })

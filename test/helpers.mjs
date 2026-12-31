@@ -104,3 +104,41 @@ export function assertMatchesSchema(schema, value, path = '$') {
 export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
+
+/**
+ * Minimal fake of the dsh-sso-mt Host service for unit tests.
+ *
+ * @param {{ connected?: boolean, mis?: string, name?: string, token?: string, tokenError?: Error | null, checkThrows?: boolean }} [options]
+ */
+export function createFakeMtSso(options = {}) {
+  const state = {
+    connected: options.connected ?? true,
+    mis: options.mis ?? 'sunhaobo05',
+    name: options.name ?? '测试用户',
+    token: options.token ?? 'at_test_1024',
+    tokenError: options.tokenError ?? null,
+    checkThrows: options.checkThrows ?? false,
+    tokenCalls: [],
+  }
+  const service = {
+    state,
+    snapshot() {
+      if (!state.connected) return { status: 'signed-out', user: null, error: null }
+      return { status: 'connected', user: { mis: state.mis, name: state.name }, error: null }
+    },
+    async check() {
+      if (state.checkThrows) throw new Error('temporary SSO error')
+      return service.snapshot()
+    },
+    async whoami() {
+      if (!state.connected) throw new Error('not signed in')
+      return { mis: state.mis, name: state.name }
+    },
+    async getAccessToken(audience) {
+      state.tokenCalls.push(audience)
+      if (state.tokenError !== null) throw state.tokenError
+      return state.token
+    },
+  }
+  return service
+}

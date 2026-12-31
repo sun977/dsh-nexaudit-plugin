@@ -218,7 +218,13 @@ export function createAcpServer(options) {
       return { stopReason: 'end_turn' }
     }
 
-    const { config, systemPrompt = '' } = loaded
+    const { config, systemPrompt = '', mis, authCredential } = loaded
+    if (typeof mis !== 'string' || mis.trim() === '') {
+      const message = '[NexAudit] 缺少用户身份 MIS，请先登录美团 SSO 后重试'
+      log(message)
+      textChunk(session.id, `⚠️ ${message}`)
+      return { stopReason: 'end_turn' }
+    }
     const controller = session.abort
     try {
       const result = await streamChat(
@@ -228,6 +234,8 @@ export function createAcpServer(options) {
         {
           message: text,
           conversationId: session.conversationId,
+          mis,
+          ...(authCredential !== undefined ? { authCredential } : {}),
           ...(systemPrompt !== '' ? { systemPrompt } : {}),
         },
         {

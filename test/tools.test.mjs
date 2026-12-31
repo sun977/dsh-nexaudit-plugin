@@ -4,7 +4,11 @@ import assert from 'node:assert/strict'
 import { apply, inject, name } from '../index.js'
 import { ConfigError, resolveConfig } from '../src/config.js'
 import { createTools, renderResult } from '../src/tools.js'
-import { assertMatchesSchema, sseFrame, startServer } from './helpers.mjs'
+import { assertMatchesSchema, createFakeMtSso, sseFrame, startServer } from './helpers.mjs'
+
+const MTSO = createFakeMtSso()
+/** @param {any} configOrRead @param {any} [mtSso] */
+const tools = (configOrRead, mtSso = MTSO) => createTools(configOrRead, { getMtSso: () => mtSso })
 
 /** @param {unknown} [config] */
 function fakeContext(config) {
@@ -13,6 +17,7 @@ function fakeContext(config) {
   /** @type {string[]} */
   const warnings = []
   const ctx = {
+    mtSso: MTSO,
     tools: {
       register(definition) {
         registered.push(definition)
@@ -53,7 +58,8 @@ test('apply warns but still loads when credentials are empty', () => {
   apply(ctx, {})
   assert.equal(registered.length, 2)
   assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /apiKey\/mis is empty/)
+  assert.match(warnings[0], /apiKey is empty/)
+  assert.match(warnings[0], /美团 SSO/)
 })
 
 test('apply rejects structurally invalid config with ConfigError', () => {
@@ -84,13 +90,15 @@ test('execute streams a 1024 answer and produces a schema-valid canonical value'
   })
   t.after(() => server.close())
 
-  const [tool] = createTools(resolveConfig({
+  const [tool] = tools(resolveConfig({
     baseUrl: server.baseUrl, apiKey: 'rmk_test_key', mis: 'sunhaobo05', timeoutMs: 5000,
   }))
   const value = await tool.execute({ message: '  查一下订单  ', conversationId: 'conv-1' }, {})
   assert.equal(received.contentList[0].content, '查一下订单')
   assert.equal(received.conversationId, 'conv-1')
   assert.equal(received.outputType, 'INCREMENTAL')
+  assert.equal(received.persistSessionPointer, false)
+  assert.equal(received.mis, 'sunhaobo05')
 
   assertMatchesSchema(tool.output.schema, value)
   assert.equal(value.content, '答案正文')
@@ -110,14 +118,14 @@ test('execute streams a 1024 answer and produces a schema-valid canonical value'
 })
 
 test('execute refuses to call out before credentials are filled in', async () => {
-  const [tool] = createTools(resolveConfig({ baseUrl: 'https://1024.sankuai.com' }))
+  const [tool] = tools(resolveConfig({ baseUrl: 'https://1024.sankuai.com' }))
   await assert.rejects(tool.execute({ message: 'hi' }, {}), /配置未完成/)
   await assert.rejects(tool.execute({ message: 'hi' }, {}), /apiKey/)
-  await assert.rejects(tool.execute({ message: 'hi' }, {}), /mis/)
+  await assert.rejects(tool.execute({ message: 'hi' }, {}), /美团 SSO/)
 })
 
 test('execute validates arguments before touching the network', async () => {
-  const [tool] = createTools(resolveConfig({ apiKey: 'rmk_x', mis: 'sunhaobo05' }))
+  const [tool] = tools(resolveConfig({ apiKey: 'rmk_x', mis: 'sunhaobo05' }))
   await assert.rejects(tool.execute({}, {}), /message 必填/)
   await assert.rejects(tool.execute({ message: '   ' }, {}), /message 必填/)
   await assert.rejects(tool.execute({ message: null }, {}), /message 必填/)
@@ -137,7 +145,7 @@ test('empty string and null optional arguments fall back to the documented defau
   })
   t.after(() => server.close())
 
-  const [tool] = createTools(resolveConfig({
+  const [tool] = tools(resolveConfig({
     baseUrl: server.baseUrl, apiKey: 'rmk_x', mis: 'sunhaobo05', channelKey: '', timeoutMs: 5000,
   }))
 
@@ -174,7 +182,7 @@ test('execute propagates 1024 errors and does not snapshot timeoutMs into the de
   })
   t.after(() => server.close())
 
-  const [tool] = createTools(resolveConfig({
+  const [tool] = tools(resolveConfig({
     baseUrl: server.baseUrl, apiKey: 'rmk_bad', mis: 'sunhaobo05', timeoutMs: 12345,
   }))
   // The live config is the only timeout authority; a definition-level snapshot
@@ -199,7 +207,7 @@ test('raising timeoutMs through the config reader takes effect without re-regist
   t.after(() => server.close())
 
   const live = { baseUrl: server.baseUrl, apiKey: 'rmk_x', mis: 'sunhaobo05', timeoutMs: 40 }
-  const [tool] = createTools(() => resolveConfig(live))
+  const [tool] = tools(() => resolveConfig(live))
 
   await assert.rejects(tool.execute({ message: 'hi' }, {}), /请求超时/)
   live.timeoutMs = 5000
@@ -226,7 +234,7 @@ test('reuses the last conversationId per DSH session until newConversation is re
   })
   t.after(() => server.close())
 
-  const [tool, infoTool] = createTools(resolveConfig({
+  const [tool, infoTool] = tools(resolveConfig({
     baseUrl: server.baseUrl, apiKey: 'rmk_x', mis: 'sunhaobo05', timeoutMs: 5000,
   }))
 
@@ -279,7 +287,7 @@ test('reuses the last conversationId per DSH session until newConversation is re
   assert.equal(payloads[8].conversationId, 'dsn-B')
 
   // Without a DSH session id and without a configured default, nothing is sent and 1024 assigns one.
-  const [plainTool, plainInfo] = createTools(resolveConfig({
+  const [plainTool, plainInfo] = tools(resolveConfig({
     baseUrl: server.baseUrl, apiKey: 'rmk_x', mis: 'sunhaobo05', timeoutMs: 5000,
   }))
   assert.deepEqual(await plainInfo.execute({}, {}), { conversationId: '', sessionId: '' })
@@ -308,4 +316,93 @@ test('renderResult includes thinking inside a wrapper when present', () => {
     toolCalls: [],
   })
   assert.match(rendered[0].text, /<thinking>\n思考过程\n<\/thinking>/)
+})
+
+test('legacy mis in the profile is ignored with a warning', () => {
+  const { ctx, warnings } = fakeContext()
+  apply(ctx, { apiKey: 'rmk_x', mis: 'legacy-user' })
+  assert.ok(warnings.some((message) => /mis 字段已忽略/.test(message)))
+})
+
+test('missing dsh-sso-mt fails closed with an actionable error', async () => {
+  const [tool] = createTools(resolveConfig({ apiKey: 'rmk_x' }), { getMtSso: () => undefined })
+  await assert.rejects(tool.execute({ message: 'hi' }, {}), (error) => {
+    assert.match(error.message, /dsh-sso-mt/)
+    assert.match(error.message, /美团 SSO/)
+    return true
+  })
+})
+
+test('switching SSO accounts never continues the previous account conversation', async (t) => {
+  /** @type {any[]} */
+  const payloads = []
+  const server = await startServer((_req, res, body) => {
+    const payload = JSON.parse(body)
+    payloads.push(payload)
+    const conversationId = payload.conversationId || `conv-${payloads.length}`
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.write(sseFrame({ type: 'meta', conversationId }))
+    res.write(sseFrame({ type: 'delta', content: 'ok' }))
+    res.write(sseFrame({ type: 'done', conversationId }))
+    res.end('data: [DONE]\n\n')
+  })
+  t.after(() => server.close())
+
+  const mtSso = createFakeMtSso({ mis: 'user-a' })
+  const [tool] = tools(resolveConfig({ baseUrl: server.baseUrl, apiKey: 'rmk_x', timeoutMs: 5000 }), mtSso)
+  const exec = { agent: { id: 'dsn-A' } }
+
+  await tool.execute({ message: 'one' }, exec)
+  assert.equal(payloads[0].mis, 'user-a')
+  assert.equal(payloads[0].conversationId, 'dsn-A')
+
+  mtSso.state.mis = 'user-b'
+  await tool.execute({ message: 'two' }, exec)
+  assert.equal(payloads[1].mis, 'user-b')
+  assert.match(payloads[1].conversationId, /^dsn-A-[0-9a-f]{8}$/)
+  assert.notEqual(payloads[1].conversationId, 'dsn-A')
+
+  mtSso.state.mis = 'user-a'
+  await tool.execute({ message: 'three' }, exec)
+  assert.equal(payloads[2].mis, 'user-a')
+  assert.equal(payloads[2].conversationId, 'dsn-A')
+})
+
+test('useSsoAuthCredential is off by default and degrades when token exchange fails', async (t) => {
+  /** @type {any[]} */
+  const payloads = []
+  const server = await startServer((_req, res, body) => {
+    payloads.push(JSON.parse(body))
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.write(sseFrame({ type: 'meta', conversationId: 'conv-auth' }))
+    res.write(sseFrame({ type: 'delta', content: 'ok' }))
+    res.write(sseFrame({ type: 'done', conversationId: 'conv-auth' }))
+    res.end('data: [DONE]\n\n')
+  })
+  t.after(() => server.close())
+
+  const base = resolveConfig({ baseUrl: server.baseUrl, apiKey: 'rmk_x', timeoutMs: 5000 })
+  const offSso = createFakeMtSso()
+  const [offTool] = tools(base, offSso)
+  await offTool.execute({ message: 'hi' }, {})
+  assert.equal(payloads[0].authCredential, undefined)
+  assert.equal(offSso.state.tokenCalls.length, 0)
+
+  const onSso = createFakeMtSso({ token: 'employee-at' })
+  const [onTool] = tools(resolveConfig({ baseUrl: server.baseUrl, apiKey: 'rmk_x', timeoutMs: 5000, useSsoAuthCredential: true }), onSso)
+  await onTool.execute({ message: 'hi' }, {})
+  assert.deepEqual(payloads[1].authCredential, { accessToken: 'employee-at' })
+  assert.deepEqual(onSso.state.tokenCalls, ['a3843acba7'])
+
+  const failingSso = createFakeMtSso({ tokenError: new Error('permission-denied') })
+  /** @type {unknown[]} */
+  const authErrors = []
+  const [failingTool] = createTools(
+    resolveConfig({ baseUrl: server.baseUrl, apiKey: 'rmk_x', timeoutMs: 5000, useSsoAuthCredential: true }),
+    { getMtSso: () => failingSso, onAuthError: (error) => authErrors.push(error) },
+  )
+  const value = await failingTool.execute({ message: 'hi' }, {})
+  assert.equal(value.content, 'ok')
+  assert.equal(payloads[2].authCredential, undefined)
+  assert.equal(authErrors.length, 1)
 })

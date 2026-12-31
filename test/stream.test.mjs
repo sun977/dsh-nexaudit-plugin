@@ -9,7 +9,6 @@ import { sseFrame, startServer } from './helpers.mjs'
 const configFor = (baseUrl) => resolveConfig({
   baseUrl,
   apiKey: 'rmk_test_key',
-  mis: 'sunhaobo05',
   timeoutMs: 5000,
 })
 
@@ -30,13 +29,13 @@ test('streamChat invokes onFrame in order and folds the same canonical value as 
   const frames = []
   const streamed = await streamChat(
     configFor(server.baseUrl),
-    { message: 'hi' },
+    { message: 'hi', mis: 'sunhaobo05' },
     { onFrame: (frame) => frames.push(frame) },
   )
   assert.deepEqual(frames.map((frame) => frame.type), ['meta', 'thinking', 'delta', 'delta', 'done'])
   assert.equal(frames[0].conversationId, 'conv-s')
 
-  const folded = await chatStream(configFor(server.baseUrl), { message: 'hi' }, undefined)
+  const folded = await chatStream(configFor(server.baseUrl), { message: 'hi', mis: 'sunhaobo05' }, undefined)
   for (const key of ['content', 'conversationId', 'messageId', 'model', 'traceId', 'tokens']) {
     assert.deepEqual(streamed[key], folded[key], `${key} should match chatStream`)
   }

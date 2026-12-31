@@ -20,7 +20,8 @@
     "client": {
       "inject": [
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-settings"
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
       ],
       "platform": "web"
     }
@@ -35,7 +36,7 @@
   },
   "engines": {
     "node": ">=20.11",
-    "dsh": ">=0.2.0"
+    "dsh": "^0.4.0-rc.1"
   },
   "files": [
     "index.js",

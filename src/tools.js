@@ -16,6 +16,7 @@
 import { randomBytes } from 'node:crypto'
 import { assertReady } from './config.js'
 import { chatStream } from './client.js'
+import { apiKeyFingerprint, conversationScope, resolveIdentity, resolveRequestIdentity } from './identity.js'
 
 /** @param {string} value */
 const text = (value) => [{ type: 'text', text: value }]
@@ -163,16 +164,67 @@ export function renderConversationStatus(value) {
  *   plugin volatile config references that the settings page updates in place,
  *   so passing a reader lets each call pick up edits saved after registration.
  */
-export function createTools(configOrRead) {
+export function createTools(configOrRead, options = {}) {
   const read = typeof configOrRead === 'function' ? configOrRead : () => configOrRead
+  /** @param {any} mtSso */
+  const getMtSso = typeof options.getMtSso === 'function' ? options.getMtSso : () => options.mtSso
+  const onAuthError = typeof options.onAuthError === 'function' ? options.onAuthError : undefined
   /**
-   * Last 1024 conversationId per DSH session. `exec.agent.id` is the DSH
-   * session id, so every DSH conversation keeps talking to the same 1024
-   * conversation by default until the user explicitly asks to start a new one
-   * (`newConversation: true`).
+   * Last 1024 conversationId per (identity scope + DSH session). The scope
+   * includes SSO MIS, API Key fingerprint, baseUrl and channelKey, so switching
+   * the SSO account or Agent never continues the previous account's conversation.
    * @type {Map<string, string>}
    */
   const lastConversationIds = new Map()
+  /** @type {Map<string, string>} DSH session id -> first scope that may reuse the raw session id */
+  const sessionOwners = new Map()
+  /** @type {Map<string, string>} configured default conversationId -> owning scope */
+  const configuredOwners = new Map()
+
+  /** @param {string} scope @param {string} sessionId */
+  const mapKey = (scope, sessionId) => `${scope}\u0000${sessionId}`
+
+  /**
+   * The DSH session id is the default 1024 conversationId for the first SSO
+   * scope that uses it. A later different scope in the same process receives a
+   * derived id instead, avoiding cross-account reuse of the same conversation.
+   * @param {string} sessionId @param {string} scope
+   */
+  function sessionConversationId(sessionId, scope) {
+    if (sessionId === '') return ''
+    const owner = sessionOwners.get(sessionId)
+    if (owner === undefined || owner === scope) {
+      sessionOwners.set(sessionId, scope)
+      return sessionId
+    }
+    return `${sessionId}-${apiKeyFingerprint(scope).slice(0, 8)}`
+  }
+
+  /**
+   * A configured default conversationId is accepted only for the first scope
+   * that uses it; another SSO account / Agent ignores it.
+   * @param {import('./config.js').ResolvedConfig} config @param {string} scope
+   */
+  function configuredConversationId(config, scope) {
+    const id = config.conversationId
+    if (id === '') return ''
+    const owner = configuredOwners.get(id)
+    if (owner === undefined) {
+      configuredOwners.set(id, scope)
+      return id
+    }
+    return owner === scope ? id : ''
+  }
+
+  /**
+   * @param {import('./config.js').ResolvedConfig} config @param {string} scope @param {string} sessionId
+   */
+  function inheritedConversationId(config, scope, sessionId) {
+    return lastConversationIds.get(mapKey(scope, sessionId))
+      || configuredConversationId(config, scope)
+      || sessionConversationId(sessionId, scope)
+  }
+
   return [
     {
       name: 'ask_nexaudit_agent',
@@ -266,27 +318,35 @@ export function createTools(configOrRead) {
         const config = read()
         assertReady(config)
 
-        // The DSH session id doubles as the default 1024 conversationId.
-        // Priority: explicit arg > remembered > configured default > DSH session id.
+        const identity = await resolveRequestIdentity(getMtSso(), config, onAuthError)
         const sessionId = sessionIdOf(exec)
+        const scope = conversationScope(config, identity.mis)
+        const key = mapKey(scope, sessionId)
+
+        // Priority: explicit arg > remembered (per identity scope) > configured default > DSH session id.
         const reset = input.newConversation === true
-        if (reset) lastConversationIds.delete(sessionId)
-        const remembered = reset ? '' : (lastConversationIds.get(sessionId) ?? '')
+        if (reset) lastConversationIds.delete(key)
+        const remembered = reset ? '' : (lastConversationIds.get(key) ?? '')
         const conversationId = reset
           ? freshConversationId(sessionId)
-          : (input.conversationId || remembered || config.conversationId || sessionId || '')
+          : (input.conversationId || remembered || configuredConversationId(config, scope) || sessionConversationId(sessionId, scope))
 
         // AbortError from the caller's signal propagates untouched so the
         // registry classifies the call as aborted rather than failed.
         const value = await chatStream(
           { ...config, conversationId },
-          { ...input, conversationId },
+          {
+            ...input,
+            conversationId,
+            mis: identity.mis,
+            ...(identity.authCredential !== undefined ? { authCredential: identity.authCredential } : {}),
+          },
           exec?.signal,
         )
         // Prefer the id 1024 reports; if it omits it (or 1024 ignored the
         // custom id), remember the id we actually sent so continuity holds.
         const effectiveId = value.conversationId || conversationId
-        if (effectiveId !== '') lastConversationIds.set(sessionId, effectiveId)
+        if (effectiveId !== '') lastConversationIds.set(key, effectiveId)
         return value
       },
     },
@@ -320,12 +380,14 @@ export function createTools(configOrRead) {
        * @param {{ signal?: AbortSignal, agent?: { id?: string } }} [exec]
        */
       async execute(_rawArgs, exec) {
+        const config = read()
+        const identity = await resolveIdentity(getMtSso())
+        const scope = conversationScope(config, identity.mis)
         const sessionId = sessionIdOf(exec)
-        const conversationId = lastConversationIds.get(sessionId)
-          || read().conversationId
-          || sessionId
-          || ''
-        return { conversationId, sessionId }
+        return {
+          conversationId: inheritedConversationId(config, scope, sessionId),
+          sessionId,
+        }
       },
     },
   ]

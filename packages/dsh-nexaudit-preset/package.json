@@ -1,0 +1,19 @@
+{
+  "name": "@local/dsh-nexaudit-preset",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "灵猫（本地）agent preset for DeepSeek Harness: local machine tools plus the remote 灵猫 delegation tool.",
+  "author": "Sun977",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "cordis.patch.yml"
+  ],
+  "engines": {
+    "dsh": ">=0.4.0-rc.1"
+  }
+}

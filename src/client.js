@@ -88,16 +88,21 @@ function codeOf(body) {
  * Build the request body for `/openapi-v3/react/chat/stream`.
  *
  * @param {import('./config.js').ResolvedConfig} config
- * @param {{ message: string, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean }} input
+ * @param {{ message?: string, contentList?: Array<{ type: string, content: string }>, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean, mis: string, authCredential?: { accessToken: string }, outputType?: 'INCREMENTAL' | 'REALTIME' }} input
  */
 export function buildPayload(config, input) {
   /** @type {Record<string, unknown>} */
   const payload = {
-    contentList: [{ type: 'TEXT', content: input.message }],
-    mis: config.mis,
-    // 逐帧增量返回 delta 文本；客户端拼接成最终答案（REALTIME 每帧是累积全文，
-    // 若仍按增量拼接会重复，所以这里固定用 INCREMENTAL）。
-    outputType: 'INCREMENTAL',
+    contentList: Array.isArray(input.contentList)
+      ? input.contentList
+      : [{ type: 'TEXT', content: input.message ?? '' }],
+    mis: input.mis,
+    // This plugin owns its conversation ids; never update the shared active
+    // session pointer used by 1024 web / IM channels.
+    persistSessionPointer: false,
+    // Tool/ACP paths keep INCREMENTAL; the native chat page opts into REALTIME
+    // (per-round cumulative text, overwrite display).
+    outputType: input.outputType === 'REALTIME' ? 'REALTIME' : 'INCREMENTAL',
   }
   const conversationId = input.conversationId || config.conversationId
   if (conversationId) payload.conversationId = conversationId
@@ -105,6 +110,9 @@ export function buildPayload(config, input) {
   if (input.systemPrompt) payload.systemPrompt = input.systemPrompt
   if (input.model) payload.model = input.model
   if (input.includeReasoning ?? config.includeReasoning) payload.includeReasoning = true
+  if (input.authCredential && typeof input.authCredential.accessToken === 'string' && input.authCredential.accessToken !== '') {
+    payload.authCredential = { accessToken: input.authCredential.accessToken }
+  }
   return payload
 }
 
@@ -253,10 +261,14 @@ function transportDetail(cause, combined) {
  * updates; tool calls ignore it and read the folded value.
  *
  * @param {import('./config.js').ResolvedConfig} config
- * @param {{ message: string, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean }} input
+ * @param {{ message?: string, contentList?: Array<{ type: string, content: string }>, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean, mis: string, authCredential?: { accessToken: string }, outputType?: 'INCREMENTAL' | 'REALTIME' }} input
  * @param {{ onFrame?: (frame: Record<string, unknown>) => void, signal?: AbortSignal }} [options]
  */
 export async function streamChat(config, input, options = {}) {
+  if (typeof input.mis !== 'string' || input.mis.trim() === '') {
+    throw new GatewayError('[NexAudit] 缺少用户身份 MIS，请先登录美团 SSO 后重试')
+  }
+  input = { ...input, mis: input.mis.trim() }
   const startedAt = Date.now()
   const timeoutSignal = AbortSignal.timeout(config.timeoutMs)
   const callerSignal = options.signal
@@ -287,7 +299,7 @@ export async function streamChat(config, input, options = {}) {
  * inside this call and folded into one canonical value).
  *
  * @param {import('./config.js').ResolvedConfig} config
- * @param {{ message: string, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean }} input
+ * @param {{ message?: string, contentList?: Array<{ type: string, content: string }>, conversationId?: string, systemPrompt?: string, model?: string, includeReasoning?: boolean, mis: string, authCredential?: { accessToken: string }, outputType?: 'INCREMENTAL' | 'REALTIME' }} input
  * @param {AbortSignal | undefined} callerSignal
  */
 export function chatStream(config, input, callerSignal) {
