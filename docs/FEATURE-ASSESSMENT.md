@@ -578,7 +578,8 @@ Agent1024.init({
 NexAuditCore ───┼─ ACP bridge（acp.js，NTR 拉起）
                 └─ 右侧栏对话（Host ChatService + Client 右侧 tab，人类直接对话）
    │
-   ├─ 身份解析：dsh-sso-mt 唯一身份源（Host）/ 运行时身份文件或 IPC（bridge 只读取 Host 解析结果）
+   ├─ 身份解析：dsh-sso-mt 唯一身份源（Host）
+   ├─ ACP：ACP 服务端在 Host 内，由本地 socket 接收 acp.js 薄代理转发的 stdio 帧
    ├─ 1024 客户端：SSE 流、帧累加、取消/终止、REALTIME/INCREMENTAL
    └─ 会话管理：conversationId 绑定 mis、记忆与历史
 ```
@@ -587,12 +588,28 @@ NexAuditCore ───┼─ ACP bridge（acp.js，NTR 拉起）
 
 ### 5.2 推荐实施顺序
 
+所有设计决策已确认（§6），下面是按依赖顺序的开发计划：
+
+> 可逐项勾选的实施清单见 [IMPLEMENTATION-PLAN.md](./IMPLEMENTATION-PLAN.md)。
+
 | 阶段 | 内容 | 改动量 | 验收要点 |
 | --- | --- | --- | --- |
-| 1 | MIS 改走 dsh-sso-mt，含 ACP 子进程身份通道 | 中 | 未登录时明确报错；切换账号后不续接旧会话；profile 删掉 `mis` 仍可用 |
-| 2 | 本地灵猫 preset | 小 | 新会话可选「灵猫（本地）」；能操作本机并调用 `ask_nexaudit_agent` |
-| 3 | 原生灵猫对话页 MVP | 大 | 无 NTR 环境下可流式对话、看工具卡片、停止生成；API Key 不出 Host |
-| 4 | 历史会话、结构化提问、重连补偿 | 中 | 刷新后可恢复；终止能真正停掉云端 RUNNING 会话 |
+| 0. 基线 | 跑通现有 `npm test`；确认工作区 1.3.1 在 DSH 正常加载、设置页与工具可用；保留当前 profile 备份 | 小 | 现有工具/设置/ACP 基线通过，后续改动可回归 |
+| 1. 身份与配置基础 | 移除手填 `mis`；Host 可选注入 `mtSso` 并统一解析 MIS（失败即停）；会话映射绑定 `mis`/Key 指纹/channel/baseUrl；工具/ACP/页面请求统一 `persistSessionPointer: false`；新增 `useSsoAuthCredential`（默认 false）及设置页/README 开/关说明与降级；同步 schema、client 设置页、测试 | 中 | profile 删掉 `mis` 仍可用；未登录/未安装 SSO 明确报错；切换账号不续接旧会话；开关关闭不带 `authCredential`，开启取票失败省略票据并提示一次后退回 CIBA |
+| 2. ACP 迁入 Host（方案三） | Host 新增本地 socket + 每连接一个 `createAcpServer`；socket 路径通过 `NEXAUDIT_ACP_SOCKET` 传给子进程；`acp.js` 改为 stdio ↔ socket 薄代理，去掉配置/SSO 读取；保持 `dsh-ntr` 0 改动；更新/新增测试 | 中 | NTR 握手、首轮、流式、工具卡、取消、空闲回收重连全部回归通过；Host 禁用时明确失败；`acp.js` 不读 profile/不接触 SSO |
+| 3. 本地灵猫 preset | 新建独立 bundle `@local/dsh-nexaudit-preset`，只声明 `preset-nexaudit-local`；显示名「灵猫（本地）」、id `nexaudit-local`；工具集对齐 DSH standard 全量；写 persona 分工提示词；安装验证 | 小 | 新会话可选「灵猫（本地）」；本地工具可用；`ask_nexaudit_agent` 存在时可用；无子 Agent 会话展示；套件与独立安装不重复声明 row |
+| 4. 原生对话页 MVP（4a/4b/4c） | **4a Host**：输出模式参数化（页面 `REALTIME` 按轮覆盖；工具/ACP 保持 `INCREMENTAL`）；`NexAuditChatService`（会话表/绑定 `mis`/每会话一轮/并行后台回合/帧缓冲/取消+terminate）；1024 会话列表、消息、工具调用历史接口；图片上传代理；本地只存指针/元数据/草稿。<br>**4b 传输**：Host→Client 流通道（优先 exact `webServer` 鉴权 SSE 路由，或 Remote stream，实施前最小验证）；事件带序号/游标支持刷新重连。<br>**4c Client**：右侧栏 tab + guide entry + 入口按钮；多会话列表（30 天/50 条/加载更多/新建/切换/本地重命名/从列表移除）；普通文本+图片多轮；可折叠思考块、工具卡片、错误卡片、停止；主题与 locale 跟 DSH；不展示子 Agent 会话、不做 `ask_user_question` 卡片 | 大 | 无 NTR 可打开右侧栏对话；多会话与后台回合；多图上传发送；流式、思考、工具卡、停止均正常；刷新可重连（Host 未重启）或从 1024 历史恢复最终消息；浏览器无 API Key/员工 AT；本地不存消息正文 |
+| 5. 收尾与发布验证 | 更新 README/DETAIL/本评估文档状态；补测试与回归；收紧 `engines.dsh` 与 client 注入；验证 `dsh-1024-gateway` 不受影响；确认与 audit-suite 的元 bundle 兼容点；切回正式版流程相关说明 | 小中 | `npm test` 全绿；真实 DSH 端到端（SSO 登录/切换、工具、NTR、右侧栏、图片、停止、历史、多会话）通过；中文/英文设置与提示文案完整 |
+
+**实施前/实施中的实机验证清单（不是待用户决策的问题）**
+
+- exact `webServer` 路由对 POST/JSON 与长连接 SSE 的支持、`auth: 'required'` 在同源 fetch/EventSource 下的行为；若不适合则改用 Remote stream。
+- NTR 设置页“测试握手”与真实会话是否都继承 Host `process.env`（`NEXAUDIT_ACP_SOCKET`）；若某版本不继承，退化用 Host 写 socket 路径文件（仍不改 `dsh-ntr`）。
+- `ctx.sidebarRightTabs.register` / `sidebarRight.openTab` / `sidebar.right.pane.tab` / `sidebar.right.tab.guide.entry` 在当前 DSH 版本的实际 props，以及需要的 `dsh.client.inject`；同步收紧 `engines.dsh`。
+- 1024 图片接口 `/openapi-v3/assets/images` 的大小、格式、数量限制与返回 URL 的可用范围。
+- 1024 `conversation/list` 的时间窗/时区/分页性能，以及 `messages`、`tool-calls` 的分页与字段实际返回（尤其 tool 卡片的 `toolSuccess`/`toolArguments`）。
+- `dsh-sso-mt.getAccessToken(1024 受众)` 在 prod/test 的 clientId 取值与失败码；以及目标 Agent 是否启用 BootTicket / Token Exchange 沙箱模板。
+- 删除 `mis` 字段后旧 profile 用户层 patch 的兼容性（忽略并告警，不破坏其他配置），以及 `useSsoAuthCredential` 的设置页渲染/热更新。
 
 ### 5.3 前置清理（建议在阶段 1 前完成）
 
